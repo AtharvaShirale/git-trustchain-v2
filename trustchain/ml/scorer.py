@@ -37,6 +37,7 @@ from sklearn.metrics import (
 from sklearn.model_selection import GroupKFold
 
 from trustchain.config import PathConfig, V2Config
+from trustchain.config.secret_loader import decode_b64_payload, read_binary_or_b64_file
 
 
 class IncrementalHistoryTracker:
@@ -153,7 +154,7 @@ class OfflineTrustScorer:
         env_model_b64 = os.environ.get("TRUSTCHAIN_MODEL_B64", "").strip()
         env_model = os.environ.get("TRUSTCHAIN_MODEL_PATH", "").strip()
         if model_path is None and not env_model and env_model_b64:
-            bundle = joblib.load(io.BytesIO(base64.b64decode(env_model_b64)))
+            bundle = joblib.load(io.BytesIO(decode_b64_payload(env_model_b64, source_name="TRUSTCHAIN_MODEL_B64")))
         else:
             path = Path(model_path) if model_path else (Path(env_model) if env_model else PathConfig().default_model_path)
             if not path.exists():
@@ -162,7 +163,7 @@ class OfflineTrustScorer:
                     f"Train it first with: python scripts/train_scorer.py"
                 )
             if path.suffix.lower() in {".b64", ".txt"}:
-                raw_bytes = base64.b64decode(path.read_text(encoding="ascii").strip())
+                raw_bytes = read_binary_or_b64_file(path, source_name="TRUSTCHAIN_MODEL_PATH")
                 bundle = joblib.load(io.BytesIO(raw_bytes))
             else:
                 bundle = joblib.load(path)

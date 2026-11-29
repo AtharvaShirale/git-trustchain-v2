@@ -20,6 +20,7 @@ import numpy as np
 import pandas as pd
 
 from trustchain.config import PathConfig, V2Config
+from trustchain.config.secret_loader import decode_b64_payload, read_binary_or_b64_file
 
 REQUIRED_EXCEL_COLUMNS = (
     "validator_id",
@@ -168,12 +169,12 @@ def load_world_registry(
     env_excel_b64 = os.environ.get("TRUSTCHAIN_PRIVATE_EXCEL_B64", "").strip()
     env_excel_path = os.environ.get("TRUSTCHAIN_PRIVATE_EXCEL_PATH", "").strip()
     def _read_excel_auto(file_path: Path) -> pd.DataFrame:
-        raw = file_path.read_bytes()
-        # Support plaintext Base64 Secret Files (e.g., Render /etc/secrets/validator_properties.b64)
-        if file_path.suffix.lower() in {".b64", ".txt"} or not raw.startswith((b"PK\x03\x04", b"\xd0\xcf\x11\xe0")):
-            decoded = base64.b64decode(raw.decode("ascii").strip())
-            return pd.read_excel(io.BytesIO(decoded))
-        return pd.read_excel(io.BytesIO(raw))
+        payload = read_binary_or_b64_file(
+            file_path,
+            source_name="TRUSTCHAIN_PRIVATE_EXCEL_PATH",
+            binary_magic=(b"PK\x03\x04", b"\xd0\xcf\x11\xe0"),
+        )
+        return pd.read_excel(io.BytesIO(payload))
 
     if excel_path is not None:
         path = Path(excel_path)
@@ -186,7 +187,7 @@ def load_world_registry(
             raise FileNotFoundError(f"Private validator properties Excel not found at {path}")
         df = _read_excel_auto(path)
     elif env_excel_b64:
-        raw_bytes = base64.b64decode(env_excel_b64)
+        raw_bytes = decode_b64_payload(env_excel_b64, source_name="TRUSTCHAIN_PRIVATE_EXCEL_B64")
         df = pd.read_excel(io.BytesIO(raw_bytes))
     else:
         path = PathConfig().private_excel

@@ -58,21 +58,36 @@ def test_env_model_and_excel_overrides(tmp_path: Path, monkeypatch):
     scorer = OfflineTrustScorer.load(model_path=None)
     assert len(scorer.bundle.feature_names) == 27
 
-    # Plaintext Base64 Secret Files (Render /etc/secrets/*.b64 format)
+    # Plaintext Base64 Secret Files (76-char MIME wrapped + BOM, Render /etc/secrets/*.b64 format)
+    import hashlib
+    import pytest
+    import textwrap
+
+    wrapped_excel_b64 = "\ufeff" + "\r\n".join(textwrap.wrap(b64, 76)) + "\r\n"
     excel_b64_file = tmp_path / "validator_properties.b64"
-    excel_b64_file.write_text(b64, encoding="ascii")
+    excel_b64_file.write_text(wrapped_excel_b64, encoding="utf-8")
     monkeypatch.setenv("TRUSTCHAIN_PRIVATE_EXCEL_PATH", str(excel_b64_file))
     reg_b64_file = load_world_registry(excel_path=None)
     assert reg_b64_file.n_validators == 1000
 
+    model_raw = paths.default_model_path.read_bytes()
+    model_b64 = base64.b64encode(model_raw).decode("ascii")
+    wrapped_model_b64 = "\n".join(textwrap.wrap(model_b64, 76)) + "\n"
     model_b64_file = tmp_path / "trustchain_histgb_v2.b64"
-    model_b64_file.write_text(
-        base64.b64encode(paths.default_model_path.read_bytes()).decode("ascii"),
-        encoding="ascii",
-    )
+    model_b64_file.write_text(wrapped_model_b64, encoding="ascii")
     monkeypatch.setenv("TRUSTCHAIN_MODEL_PATH", str(model_b64_file))
     scorer_b64_file = OfflineTrustScorer.load(model_path=None)
     assert len(scorer_b64_file.bundle.feature_names) == 27
+    assert hashlib.sha256(model_raw).hexdigest() == hashlib.sha256(
+        base64.b64decode("".join(wrapped_model_b64.split()), validate=True)
+    ).hexdigest()
+
+    # Truncated Base64 must fail loudly rather than silently padding
+    truncated_file = tmp_path / "truncated.b64"
+    truncated_file.write_text(b64[:-3], encoding="ascii")
+    monkeypatch.setenv("TRUSTCHAIN_PRIVATE_EXCEL_PATH", str(truncated_file))
+    with pytest.raises(ValueError, match="truncated or corrupted"):
+        load_world_registry(excel_path=None)
 
 
 def test_vercel_cors_headers_with_configured_regex(monkeypatch):
