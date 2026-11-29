@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "trustchain-v2"
+version = "2.0.0"
+description = "TrustChain V2: ML-Based Trust-Aware Validator Selection for Blockchain Consensus (Simulation Platform)"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "simpy>=4.1.0",
+    "numpy>=1.24.0",
+    "pandas>=2.0.0",
+    "scipy>=1.10.0",
+    "scikit-learn>=1.3.0",
+    "joblib>=1.3.0",
+    "pyarrow>=12.0.0",
+    "openpyxl>=3.1.0",
+    "fastapi>=0.110.0",
+    "uvicorn[standard]>=0.27.0",
+    "pydantic>=2.6.0",
+    "websockets>=12.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0.0",
+    "httpx>=0.27.0",
+    "playwright>=1.42.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["trustchain*", "backend*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

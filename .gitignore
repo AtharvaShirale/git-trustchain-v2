@@ -1,0 +1,45 @@
+# Virtual environments & caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Frontend build & dependencies
+frontend/node_modules/
+frontend/dist/
+*.tsbuildinfo
+.vite/
+
+# Private simulation/training/evaluation data (never publish publicly)
+data/private/
+*.xlsx
+
+# Generated artifacts, large datasets, and model binaries
+models/*.joblib
+outputs/
+*.parquet
+*.log
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Environment secrets & deployment state (never publish)
+.env
+.env.*
+!.env.example
+frontend/.env.*
+!frontend/.env.example
+.vercel/
+.tools/
+*.pem
+*.key
+credentials*
+*.secrets*
+

@@ -1,0 +1,85 @@
+"""Deployment hygiene, analytics fallback, CORS regex, and secret env override tests."""
+
+from __future__ import annotations
+
+import base64
+import os
+from pathlib import Path
+from types import SimpleNamespace
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from backend import main as backend_main
+from trustchain.config import PathConfig
+from trustchain.ml.scorer import OfflineTrustScorer
+from trustchain.validators.registry import load_world_registry
+
+
+def test_public_analytics_fallback_when_experiments_missing(tmp_path: Path, monkeypatch):
+    project_root = Path(__file__).resolve().parents[1]
+    public_analytics = project_root / "data" / "public" / "analytics" / "analytics_bundle.json"
+    assert public_analytics.exists()
+
+    monkeypatch.setattr(
+        backend_main,
+        "PathConfig",
+        lambda: SimpleNamespace(experiments_dir=tmp_path / "missing_experiments"),
+    )
+    resolved = backend_main._resolve_analytics_file("analytics_bundle.json")
+    assert resolved == public_analytics
+
+    with TestClient(backend_main.app) as client:
+        res = client.get("/api/analytics")
+        assert res.status_code == 200
+        body = res.json()
+        assert body["available"] is True
+        assert "paired_summary" in body
+        assert "scale_check" in body
+
+
+def test_env_model_and_excel_overrides(tmp_path: Path, monkeypatch):
+    paths = PathConfig()
+
+    # Path override (cross-platform including Windows 32KB env limit)
+    copied_excel = tmp_path / "secret_mount.xlsx"
+    copied_excel.write_bytes(paths.private_excel.read_bytes())
+    monkeypatch.setenv("TRUSTCHAIN_PRIVATE_EXCEL_PATH", str(copied_excel))
+    reg_from_path = load_world_registry(excel_path=None)
+    assert reg_from_path.n_validators == 1000
+    monkeypatch.delenv("TRUSTCHAIN_PRIVATE_EXCEL_PATH", raising=False)
+
+    # In-memory base64 override (used in Linux containers/secrets without touching disk)
+    b64 = base64.b64encode(paths.private_excel.read_bytes()).decode("ascii")
+    monkeypatch.setattr(os, "environ", {**os.environ, "TRUSTCHAIN_PRIVATE_EXCEL_B64": b64})
+    reg_from_b64 = load_world_registry(excel_path=None)
+    assert reg_from_b64.n_validators == 1000
+
+    monkeypatch.setenv("TRUSTCHAIN_MODEL_PATH", str(paths.default_model_path))
+    scorer = OfflineTrustScorer.load(model_path=None)
+    assert len(scorer.bundle.feature_names) == 27
+
+
+def test_vercel_cors_headers_with_configured_regex(monkeypatch):
+    monkeypatch.setenv("TRUSTCHAIN_CORS_ORIGIN_REGEX", r"^https://[a-z0-9-]+\.vercel\.app$")
+    test_app = FastAPI()
+    _, regex = backend_main.configure_cors(test_app)
+    assert regex == r"^https://[a-z0-9-]+\.vercel\.app$"
+
+    @test_app.get("/ping")
+    def ping():
+        return {"ok": True}
+
+    with TestClient(test_app) as client:
+        allowed = client.get(
+            "/ping",
+            headers={"Origin": "https://trustchain-v2-preview.vercel.app"},
+        )
+        assert allowed.status_code == 200
+        assert allowed.headers.get("access-control-allow-origin") == "https://trustchain-v2-preview.vercel.app"
+
+        blocked = client.get(
+            "/ping",
+            headers={"Origin": "https://untrusted-origin.example.com"},
+        )
+        assert blocked.status_code == 200
+        assert "access-control-allow-origin" not in blocked.headers

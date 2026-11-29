@@ -1,0 +1,109 @@
+/* TrustChain V2 Midnight & Sand Visual Design System
+ * Primary Brand Foundations:
+ *   Midnight Navy: #202B38
+ *   Muted Sand:    #B69A68
+ *   Warm Neutral:  #F4F0E8 (exact sRGB 85% #FFFFFF + 15% #B69A68)
+ */
+
+:root {
+  /* Core brand palette */
+  --midnight: #202b38;
+  --midnight-deep: #161f29;
+  --midnight-elevated: #293747;
+  --midnight-border: #36475b;
+
+  --sand: #b69a68;
+  --sand-strong: #876c3d;
+  --sand-soft: #d9c8a7;
+
+  --warm-surface: #f4f0e8;
+  --warm-card: #faf7f1;
+  --warm-subtle: #e9e2d4;
+  --warm-border: #d5ccb9;
+
+  /* Text hierarchy with accessible contrast */
+  --ink-dark: #1d2733;
+  --ink-dark-muted: #4b5766;
+  --ink-light: #f4f0e8;
+  --ink-light-muted: #c9c0ac;
+
+  /* Semantic status colours (used strictly for state indicators, never brand chrome) */
+  --status-accept: #246f52;
+  --status-accept-bg: #dfefe7;
+  --status-reject: #a33e3b;
+  --status-reject-bg: #f5e3e2;
+  --status-pending: #8f621c;
+  --status-pending-bg: #f5ecdc;
+  --status-neutral: #516072;
+  --status-neutral-bg: #e4e8ed;
+
+  /* Typography */
+  --font-sans: "Segoe UI Variable", "Inter", "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "Cascadia Mono", "Consolas", "SFMono-Regular", Menlo, monospace;
+
+  /* Radii & Spacing */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--warm-surface);
+  color: var(--ink-dark);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+
+a {
+  color: inherit;
+}
+
+button,
+input,
+select {
+  font-family: inherit;
+  font-size: inherit;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--sand);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
