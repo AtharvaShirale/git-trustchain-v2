@@ -326,3 +326,7 @@ if os.environ.get("TRUSTCHAIN_SERVE_FRONTEND", "").strip() == "1" and _DIST_DIR.
         if full_path and candidate.is_file() and str(candidate).startswith(str(dist_root)):
             return FileResponse(str(candidate))
         return FileResponse(str(dist_root / "index.html"))
+else:
+    @app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
+    def root_status():
+        return {"service": "TrustChain V2 API", "status": "ok", "health": "/api/health"}

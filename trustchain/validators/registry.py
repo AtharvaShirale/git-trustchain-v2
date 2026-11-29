@@ -167,16 +167,24 @@ def load_world_registry(
     cfg = config or V2Config()
     env_excel_b64 = os.environ.get("TRUSTCHAIN_PRIVATE_EXCEL_B64", "").strip()
     env_excel_path = os.environ.get("TRUSTCHAIN_PRIVATE_EXCEL_PATH", "").strip()
+    def _read_excel_auto(file_path: Path) -> pd.DataFrame:
+        raw = file_path.read_bytes()
+        # Support plaintext Base64 Secret Files (e.g., Render /etc/secrets/validator_properties.b64)
+        if file_path.suffix.lower() in {".b64", ".txt"} or not raw.startswith((b"PK\x03\x04", b"\xd0\xcf\x11\xe0")):
+            decoded = base64.b64decode(raw.decode("ascii").strip())
+            return pd.read_excel(io.BytesIO(decoded))
+        return pd.read_excel(io.BytesIO(raw))
+
     if excel_path is not None:
         path = Path(excel_path)
         if not path.exists():
             raise FileNotFoundError(f"Private validator properties Excel not found at {path}")
-        df = pd.read_excel(path)
+        df = _read_excel_auto(path)
     elif env_excel_path:
         path = Path(env_excel_path)
         if not path.exists():
             raise FileNotFoundError(f"Private validator properties Excel not found at {path}")
-        df = pd.read_excel(path)
+        df = _read_excel_auto(path)
     elif env_excel_b64:
         raw_bytes = base64.b64decode(env_excel_b64)
         df = pd.read_excel(io.BytesIO(raw_bytes))
@@ -184,7 +192,7 @@ def load_world_registry(
         path = PathConfig().private_excel
         if not path.exists():
             raise FileNotFoundError(f"Private validator properties Excel not found at {path}")
-        df = pd.read_excel(path)
+        df = _read_excel_auto(path)
     missing = [c for c in REQUIRED_EXCEL_COLUMNS if c not in df.columns]
     if missing:
         raise ValueError(f"Missing required columns in validator spreadsheet: {missing}")

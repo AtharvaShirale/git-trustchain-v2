@@ -13,7 +13,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
+import base64
 import hashlib
+import io
 import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -148,16 +150,24 @@ class OfflineTrustScorer:
         model_path: Optional[Path] = None,
         config: Optional[V2Config] = None,
     ) -> "OfflineTrustScorer":
+        env_model_b64 = os.environ.get("TRUSTCHAIN_MODEL_B64", "").strip()
         env_model = os.environ.get("TRUSTCHAIN_MODEL_PATH", "").strip()
-        path = Path(model_path) if model_path else (Path(env_model) if env_model else PathConfig().default_model_path)
-        if not path.exists():
-            raise FileNotFoundError(
-                f"Trained model artifact not found at {path}. "
-                f"Train it first with: python scripts/train_scorer.py"
-            )
-        bundle = joblib.load(path)
+        if model_path is None and not env_model and env_model_b64:
+            bundle = joblib.load(io.BytesIO(base64.b64decode(env_model_b64)))
+        else:
+            path = Path(model_path) if model_path else (Path(env_model) if env_model else PathConfig().default_model_path)
+            if not path.exists():
+                raise FileNotFoundError(
+                    f"Trained model artifact not found at {path}. "
+                    f"Train it first with: python scripts/train_scorer.py"
+                )
+            if path.suffix.lower() in {".b64", ".txt"}:
+                raw_bytes = base64.b64decode(path.read_text(encoding="ascii").strip())
+                bundle = joblib.load(io.BytesIO(raw_bytes))
+            else:
+                bundle = joblib.load(path)
         if not isinstance(bundle, OfflineTrustModelBundle):
-            raise TypeError(f"Unexpected artifact type in {path}: {type(bundle)}")
+            raise TypeError(f"Unexpected artifact type for model bundle: {type(bundle)}")
         return cls(bundle=bundle, config=config)
 
     def score_feature_matrix(self, full_27_matrix: np.ndarray) -> np.ndarray:

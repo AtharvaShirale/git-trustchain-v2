@@ -58,6 +58,22 @@ def test_env_model_and_excel_overrides(tmp_path: Path, monkeypatch):
     scorer = OfflineTrustScorer.load(model_path=None)
     assert len(scorer.bundle.feature_names) == 27
 
+    # Plaintext Base64 Secret Files (Render /etc/secrets/*.b64 format)
+    excel_b64_file = tmp_path / "validator_properties.b64"
+    excel_b64_file.write_text(b64, encoding="ascii")
+    monkeypatch.setenv("TRUSTCHAIN_PRIVATE_EXCEL_PATH", str(excel_b64_file))
+    reg_b64_file = load_world_registry(excel_path=None)
+    assert reg_b64_file.n_validators == 1000
+
+    model_b64_file = tmp_path / "trustchain_histgb_v2.b64"
+    model_b64_file.write_text(
+        base64.b64encode(paths.default_model_path.read_bytes()).decode("ascii"),
+        encoding="ascii",
+    )
+    monkeypatch.setenv("TRUSTCHAIN_MODEL_PATH", str(model_b64_file))
+    scorer_b64_file = OfflineTrustScorer.load(model_path=None)
+    assert len(scorer_b64_file.bundle.feature_names) == 27
+
 
 def test_vercel_cors_headers_with_configured_regex(monkeypatch):
     monkeypatch.setenv("TRUSTCHAIN_CORS_ORIGIN_REGEX", r"^https://[a-z0-9-]+\.vercel\.app$")
