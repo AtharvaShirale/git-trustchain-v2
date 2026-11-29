@@ -94,6 +94,6 @@ Open `http://localhost:5173` in a browser (the Vite dev server proxies `/api` an
 
 ## Troubleshooting
 
-- **`Trained model artifact not found`**: Run `python scripts/train_scorer.py` so `models/trustchain_histgb_v2.joblib` exists on disk. Without it, the backend cleanly reports `model_available=false` and falls back to `no_ml` mode rather than crashing or reading labels.
+- **`model_available=false`**. For local use, restore the approved model at `models/trustchain_histgb_v2.joblib`. On Render, verify the mounted model file and the service environment variable in [PROJECT_STATUS.md](PROJECT_STATUS.md). The paired backend can run in `no_ml` mode when the scorer is unavailable.
 - **Analytics tab empty**: Run `python scripts/run_experiments.py` to generate `outputs/experiments/analytics_bundle.json`.
 - **Port `8000` or `5173` conflict**: Set `VITE_API_BASE` / `VITE_WS_BASE` if running FastAPI on a non-default port.

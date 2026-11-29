@@ -4,7 +4,8 @@ websockets>=13.0,<18.0
 pydantic>=2.0.0,<3.0.0
 numpy>=1.26.0,<3.0.0
 pandas>=2.2.0,<4.0.0
-scikit-learn>=1.5.0,<2.0.0
+# Match the version recorded in the existing production Joblib bundle.
+scikit-learn==1.9.1
 scipy>=1.13.0,<2.0.0
 simpy>=4.1.0,<5.0.0
 joblib>=1.4.0,<2.0.0

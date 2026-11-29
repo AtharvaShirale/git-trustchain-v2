@@ -15,17 +15,16 @@ def decode_b64_payload(text: str, source_name: str) -> bytes:
     if len(cleaned) % 4 != 0:
         raise ValueError(
             f"{source_name} Base64 payload appears truncated or corrupted "
-            f"(cleaned_len={len(cleaned)}, mod4={len(cleaned) % 4}, "
-            f"head={cleaned[:8]!r}, tail={cleaned[-8:]!r}). "
+            f"(cleaned_len={len(cleaned)}, mod4={len(cleaned) % 4}). "
             f"Re-upload the complete file without editor line truncation."
         )
     try:
         return base64.b64decode(cleaned, validate=True)
-    except binascii.Error as exc:
+    except binascii.Error:
         raise ValueError(
             f"{source_name} contains invalid Base64 characters or padding "
-            f"(cleaned_len={len(cleaned)}, head={cleaned[:8]!r}, tail={cleaned[-8:]!r}): {exc}"
-        ) from exc
+            f"(cleaned_len={len(cleaned)})."
+        ) from None
 
 
 def read_binary_or_b64_file(

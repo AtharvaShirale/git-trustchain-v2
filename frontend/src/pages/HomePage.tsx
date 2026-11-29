@@ -165,7 +165,7 @@ export const HomePage: React.FC<HomePageProps> = ({ health, config, onNavigate }
                 {" | "}
                 Offline Calibrated Model:{" "}
                 <span className="mono">
-                  {health?.model_available ? health.model_version : "Missing (train model via scripts/train_scorer.py)"}
+                  {health?.model_available ? health.model_version : "Unavailable"}
                 </span>
                 {" | "}
                 Analytics Dataset:{" "}

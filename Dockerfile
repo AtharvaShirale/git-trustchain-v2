@@ -18,9 +18,8 @@ COPY pyproject.toml ./
 COPY trustchain ./trustchain
 COPY backend ./backend
 COPY data/public ./data/public
-COPY models ./models
 
-# Keep runtime secrets (validator_properties.xlsx, .joblib if not mounted) outside image layers
+# Private workbook and scorer artifacts are supplied as runtime mounts.
 RUN adduser --disabled-password --gecos "" appuser && chown -R appuser:appuser /app
 USER appuser
 

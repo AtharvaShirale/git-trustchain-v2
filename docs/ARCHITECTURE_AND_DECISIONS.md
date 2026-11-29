@@ -14,7 +14,7 @@
    - Window `k` updates (`HistGradientBoostingClassifier` inference -> EWMA smoothing `alpha = 0.30` -> trust floor `0.05`) are committed only after slot `t` finishes and take effect starting at slot `t + 1`. Mid-slot trust updates are prohibited.
 
 3. **Runtime & Public Label Isolation:**
-   - Production simulation, live FastAPI endpoints, WebSocket streams, and the React frontend never read `validator_properties.xlsx`, `train_labels.csv`, `sealed/answer_sheet.csv`, or hidden ground-truth tags (`behavior_type`, `is_bad_200`, `is_bad_240`, `bias_*`).
+   - The backend reads the private validator workbook to construct the simulated world's behaviour. Runtime ML scoring does not read training labels or the sealed evaluation sheet. Public APIs, WebSocket streams, and the frontend receive public validator fields and derived scores only.
    - Runtime ML scoring loads a pre-trained, validator-grouped out-of-fold calibrated Joblib artifact (`models/trustchain_histgb_v2.joblib`) without online refitting.
 
 4. **Decoupled Banking Ledger & Exact Accounting:**

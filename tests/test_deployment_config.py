@@ -90,6 +90,29 @@ def test_env_model_and_excel_overrides(tmp_path: Path, monkeypatch):
         load_world_registry(excel_path=None)
 
 
+def test_backend_uses_model_secret_file_override(tmp_path: Path, monkeypatch):
+    from backend.session_manager import SimulationSessionManager
+
+    model_file = tmp_path / "trustchain_histgb_v2.b64"
+    model_file.write_text("sample-private-fragment", encoding="ascii")
+    monkeypatch.setenv("TRUSTCHAIN_MODEL_PATH", str(model_file))
+    monkeypatch.setattr(backend_main, "_MANAGER", SimulationSessionManager(n_requests=200))
+
+    with TestClient(backend_main.app) as client:
+        health = client.get("/api/health").json()
+        assert health["model_available"] is False
+        assert health["model_error"] == "Trained model unavailable (ValueError)."
+        assert "sample-private-fragment" not in str(health)
+
+    model_file.write_bytes(base64.b64encode(PathConfig().default_model_path.read_bytes()))
+    monkeypatch.setattr(backend_main, "_MANAGER", None)
+    with TestClient(backend_main.app) as client:
+        health = client.get("/api/health").json()
+        assert health["model_available"] is True
+        assert health["model_version"] == "histgb_bad240_27f_v2.0"
+        assert health["model_error"] is None
+
+
 def test_vercel_cors_headers_with_configured_regex(monkeypatch):
     monkeypatch.setenv("TRUSTCHAIN_CORS_ORIGIN_REGEX", r"^https://[a-z0-9-]+\.vercel\.app$")
     test_app = FastAPI()

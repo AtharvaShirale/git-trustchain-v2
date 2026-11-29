@@ -6,14 +6,14 @@ import asyncio
 from collections import deque
 from dataclasses import asdict, replace
 import json
-from pathlib import Path
+import logging
 import threading
 import time
 import uuid
 from typing import Any, Deque, Dict, List, Optional, Set
 import numpy as np
 
-from trustchain.config import BankConfig, PathConfig, V2Config
+from trustchain.config import BankConfig, V2Config
 from trustchain.bank import ExogenousDemandGenerator, V2Transaction
 from trustchain.bank.models import TxStatus
 from trustchain.ml import OfflineTrustScorer
@@ -26,6 +26,8 @@ from trustchain.validators import (
     load_public_validators,
     load_world_registry,
 )
+
+logger = logging.getLogger(__name__)
 
 SCENARIO_DEFINITIONS: List[Dict[str, str]] = [
     {"id": "baseline", "label": "Baseline Population", "description": "Standard 1,000-validator population (22.6% Bad-200 stake share) with calibrated 7.5 req/s Poisson demand."},
@@ -70,7 +72,6 @@ class SimulationSessionManager:
     """Manages one genuine paired V2 simulation session at a time."""
 
     def __init__(self, n_requests: int = 40_000):
-        self.paths = PathConfig()
         self.config = V2Config()
         self.bank_config = BankConfig()
         self.n_requests = int(n_requests)
@@ -115,11 +116,12 @@ class SimulationSessionManager:
 
     def _load_scorer(self) -> None:
         try:
-            self.scorer = OfflineTrustScorer.load(self.paths.default_model_path, config=self.config)
+            self.scorer = OfflineTrustScorer.load(config=self.config)
             self.model_error = None
         except Exception as exc:
             self.scorer = None
-            self.model_error = str(exc)
+            self.model_error = f"Trained model unavailable ({type(exc).__name__})."
+            logger.warning("%s Check the configured model file and runtime dependencies.", self.model_error)
 
     def reload_scorer_if_missing(self) -> None:
         if self.scorer is None:

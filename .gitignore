@@ -19,7 +19,10 @@ data/private/
 *.xlsx
 
 # Generated artifacts, large datasets, and model binaries
-models/*.joblib
+*.joblib
+*.b64
+validator_properties.txt
+trustchain_histgb*.txt
 outputs/
 *.parquet
 *.log

@@ -6,6 +6,17 @@ __pycache__
 .pytest_cache
 frontend
 data/private
+models
+**/*.joblib
+**/*.b64
+**/validator_properties.txt
+**/trustchain_histgb*.txt
+**/*.pem
+**/*.key
+**/credentials*
+**/*.secrets*
+.tools
+.vercel
 outputs
 logs
 *.xlsx
