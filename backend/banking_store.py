@@ -48,12 +48,29 @@ class PostgresJournal:
             raise BankingUnavailable("Banking database setup is unavailable.") from None
 
     @contextmanager
-    def connection(self):
+    def connection(self, *, read_only=False):
         with self.pool.connection() as conn:
             with conn.transaction():
+                if read_only:
+                    conn.execute("SET TRANSACTION READ ONLY")
                 conn.execute("SET LOCAL statement_timeout = '15s'; SET LOCAL lock_timeout = '5s'",
                              prepare=False)
                 yield conn
+
+    def probe(self):
+        from psycopg import Error, sql
+
+        with self.connection(read_only=True) as conn:
+            if not conn.pgconn.ssl_in_use or conn.execute("SELECT 1").fetchone() != (1,):
+                return "unavailable"
+            try:
+                with conn.transaction():
+                    present = conn.execute(sql.SQL("SELECT EXISTS (SELECT 1 FROM {} n JOIN {} c USING(generation) "
+                                                  "WHERE n.singleton AND c.revision <= n.revision)")
+                                           .format(self.network, self.checkpoints)).fetchone()[0]
+            except Error:
+                return "connected"
+            return "checkpoint_present" if present else "connected"
 
     def close(self):
         self.pool.close()

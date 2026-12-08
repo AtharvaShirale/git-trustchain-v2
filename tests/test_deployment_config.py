@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import os
 from pathlib import Path
+import time
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -12,6 +13,38 @@ from backend import main as backend_main
 from trustchain.config import PathConfig
 from trustchain.ml.scorer import OfflineTrustScorer
 from trustchain.validators.registry import load_world_registry
+
+
+def test_render_database_status_is_read_only_and_does_not_enable_banking(monkeypatch):
+    monkeypatch.setenv("RENDER", "true")
+    monkeypatch.setenv("TRUSTCHAIN_DATABASE_URL", "unused-test-setting")
+    monkeypatch.delenv("TRUSTCHAIN_HOSTED_BANK_APPROVED", raising=False)
+    calls = []
+
+    class Journal:
+        def probe(self):
+            calls.append("probe")
+            return "checkpoint_present"
+
+        def close(self):
+            calls.append("close")
+
+    def open_journal(*, migrate):
+        assert migrate is False
+        return Journal()
+
+    monkeypatch.setattr(backend_main, "configured_journal", open_journal)
+    monkeypatch.setattr(backend_main, "runtime_assets", lambda: (None, None, None))
+    with TestClient(backend_main.app) as client:
+        for _ in range(20):
+            data = client.get("/api/health").json()
+            if data["banking_database"] == "checkpoint_present":
+                break
+            time.sleep(.02)
+        assert data["banking_database"] == "checkpoint_present"
+        assert not data["hosted_banking"] and not data["local_banking"]
+        assert "unused-test-setting" not in str(data)
+    assert calls == ["probe", "close"]
 
 
 def test_both_public_analytics_versions_use_packaged_artifacts():

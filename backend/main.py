@@ -85,6 +85,18 @@ def new_bank():
     return manager
 
 
+def verify_render_database():
+    try:
+        journal = configured_journal(migrate=False)
+        try:
+            return journal.probe()
+        finally:
+            journal.close()
+    except Exception:
+        # Do not expose provider errors, connection parameters or identifiers.
+        return "unavailable"
+
+
 _SESSIONS = ResearchSessions(
     new_manager, capacity=2 if os.getenv("TRUSTCHAIN_LOCAL_SECOND_SLOT") == "1" and not hosted_requested() else 1,
     bank_factory=new_bank,
@@ -105,16 +117,28 @@ async def lifespan(app: FastAPI):
     global _LOOP
     _LOOP = asyncio.get_running_loop()
     _SESSIONS.resume()
+    app.state.banking_database = None
+    jobs = []
+    if os.environ.get("RENDER", "").lower() == "true":
+        app.state.banking_database = "not_configured"
+        if os.environ.get("TRUSTCHAIN_DATABASE_URL", "").strip():
+            app.state.banking_database = "checking"
+
+            async def check_database():
+                app.state.banking_database = await asyncio.to_thread(verify_render_database)
+
+            jobs.append(asyncio.create_task(check_database()))
     async def reap_idle():
         while True:
             await asyncio.sleep(15)
             await asyncio.to_thread(_SESSIONS.reap)
-    task = asyncio.create_task(reap_idle())
+    jobs.append(asyncio.create_task(reap_idle()))
     try:
         yield
     finally:
-        task.cancel()
-        await asyncio.gather(task, return_exceptions=True)
+        for task in jobs:
+            task.cancel()
+        await asyncio.gather(*jobs, return_exceptions=True)
         await asyncio.to_thread(_SESSIONS.clear)
         _LOOP = None
 
@@ -200,6 +224,7 @@ def health() -> HealthResponse:
             analytics_available = False
     return HealthResponse(
         status="ok",
+        banking_database=getattr(app.state, "banking_database", None),
         release_commit=release if re.fullmatch(r"[0-9a-f]{40}", release := os.getenv("RENDER_GIT_COMMIT", "")) else None,
         local_banking=bank_enabled() and not hosted_requested(),
         hosted_banking=hosted_configured(),

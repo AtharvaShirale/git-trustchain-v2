@@ -60,6 +60,7 @@ class LabRunRequest(LabSessionRequest):
 
 class HealthResponse(BaseModel):
     release_commit: Optional[str] = None
+    banking_database: Optional[Literal["not_configured", "checking", "unavailable", "connected", "checkpoint_present"]] = None
     local_banking: bool = False
     hosted_banking: bool = False
     status: str
