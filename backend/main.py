@@ -35,7 +35,7 @@ from backend.schemas import (
     StartSessionRequest,
 )
 from backend.demo_bank import admin_secret, bank_enabled, bank_router, limit_login, require_bank_transport
-from backend.banking_store import BankingUnavailable, configured_journal
+from backend.banking_store import BankingUnavailable, configured_hosted_journal, configured_journal
 from backend.durable_banking import DurableBanking
 from backend.hosted_bank_policy import (
     HostedConcurrencyLimit, authenticate_hosted_operator, hosted_configured, hosted_origin, hosted_requested,
@@ -77,7 +77,9 @@ def new_manager():
 def new_bank():
     try:
         _SESSIONS.report_bank_progress("Connecting to the Banking database.")
-        manager = DurableBanking(configured_journal(), runtime_assets(), progress=_SESSIONS.report_bank_progress)
+        assets = runtime_assets()
+        journal = configured_hosted_journal() if hosted_requested() else configured_journal()
+        manager = DurableBanking(journal, assets, progress=_SESSIONS.report_bank_progress)
     except Exception:
         raise BankingUnavailable("The saved Banking network could not be opened safely.") from None
     if _LOOP is not None:
@@ -87,7 +89,7 @@ def new_bank():
 
 def verify_render_database():
     try:
-        journal = configured_journal(migrate=False)
+        journal = configured_hosted_journal() if hosted_requested() else configured_journal(migrate=False)
         try:
             return journal.probe()
         finally:
@@ -227,7 +229,10 @@ def health() -> HealthResponse:
         banking_database=getattr(app.state, "banking_database", None),
         release_commit=release if re.fullmatch(r"[0-9a-f]{40}", release := os.getenv("RENDER_GIT_COMMIT", "")) else None,
         local_banking=bank_enabled() and not hosted_requested(),
-        hosted_banking=hosted_configured(),
+        hosted_banking=hosted_configured() and (
+            os.environ.get("RENDER", "").lower() != "true"
+            or getattr(app.state, "banking_database", None) == "checkpoint_present"
+        ),
         schema_version=V2Config().schema_version,
         model_available=scorer is not None,
         model_version=scorer.bundle.model_version if scorer else None,
@@ -356,7 +361,10 @@ def open_customer(account, digest, *, defer=False):
         manager.attest()
         return manager
     try:
-        journal = configured_journal(migrate=False) if defer else configured_journal()
+        if hosted_requested():
+            journal = configured_hosted_journal()
+        else:
+            journal = configured_journal(migrate=not defer)
         try:
             stored = journal.verifier(account)
         finally:

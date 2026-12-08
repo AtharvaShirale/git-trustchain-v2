@@ -31,6 +31,7 @@ class PostgresJournal:
         self.keys = sql.Identifier(schema, "payment_keys")
         self.archived = sql.Identifier(schema, "archived_transactions")
         self.schema = sql.Identifier(schema)
+        self.schema_name = schema
         # Pool connection warnings can include network coordinates from the DSN.
         _pool_logger.setLevel(logging.ERROR)
         self.pool = ConnectionPool(
@@ -71,6 +72,37 @@ class PostgresJournal:
             except Error:
                 return "connected"
             return "checkpoint_present" if present else "connected"
+
+    def require_runtime_role(self):
+        """Reject administrative, ownership and schema-creation paths for hosted access."""
+        with self.connection(read_only=True) as conn:
+            restricted = conn.execute("""
+                WITH reachable AS (
+                    SELECT oid, rolname, rolsuper, rolcreaterole, rolcreatedb, rolreplication, rolbypassrls
+                    FROM pg_roles WHERE rolname = current_user OR pg_has_role(oid, 'MEMBER')
+                ), protected AS (
+                    SELECT oid, nspowner FROM pg_namespace WHERE nspname = %s
+                )
+                SELECT EXISTS (SELECT 1 FROM protected WHERE has_schema_privilege(oid, 'USAGE'))
+                    AND NOT EXISTS (SELECT 1 FROM protected WHERE has_schema_privilege(oid, 'CREATE'))
+                    AND NOT EXISTS (
+                        SELECT 1 FROM reachable
+                        WHERE rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls
+                           OR rolname IN ('neon_superuser', 'pg_read_all_data', 'pg_write_all_data',
+                                          'pg_read_server_files', 'pg_write_server_files', 'pg_execute_server_program')
+                    )
+                    AND NOT EXISTS (
+                        SELECT 1 FROM pg_database d JOIN reachable r ON r.oid = d.datdba
+                        WHERE d.datname = current_database()
+                    )
+                    AND NOT EXISTS (SELECT 1 FROM protected p JOIN reachable r ON r.oid = p.nspowner)
+                    AND NOT EXISTS (
+                        SELECT 1 FROM protected p JOIN pg_class c ON c.relnamespace = p.oid
+                        JOIN reachable r ON r.oid = c.relowner
+                    )
+            """, (self.schema_name,)).fetchone()
+            if not conn.pgconn.ssl_in_use or restricted != (True,):
+                raise BankingUnavailable("Hosted Banking requires a restricted database role.")
 
     def close(self):
         self.pool.close()
@@ -318,3 +350,13 @@ def configured_journal(*, migrate=True):
         raise BankingUnavailable("The protected Banking database is not configured.")
     return PostgresJournal(dsn, os.environ.get("TRUSTCHAIN_DATABASE_SCHEMA", "trustchain_bank"),
                            root_certificate=os.environ.get("TRUSTCHAIN_DATABASE_CA_FILE"), migrate=migrate)
+
+
+def configured_hosted_journal():
+    journal = configured_journal(migrate=False)
+    try:
+        journal.require_runtime_role()
+    except Exception:
+        journal.close()
+        raise
+    return journal

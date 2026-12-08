@@ -49,6 +49,9 @@ def hosted_configured():
 def require_hosted_transport(connection):
     if not hosted_configured():
         raise HTTPException(503, "Hosted banking configuration is incomplete.")
+    if (os.environ.get("RENDER", "").lower() == "true"
+            and getattr(connection.app.state, "banking_database", None) != "checkpoint_present"):
+        raise HTTPException(503, "Hosted Banking storage is not ready.")
     # Uvicorn sets this scheme using only peers in FORWARDED_ALLOW_IPS.
     if (connection.scope.get("scheme") not in {"https", "wss"}
             or connection.headers.get("host", "").lower() != hosted_host()

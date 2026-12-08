@@ -47,6 +47,20 @@ def test_render_database_status_is_read_only_and_does_not_enable_banking(monkeyp
     assert calls == ["probe", "close"]
 
 
+def test_render_hosted_transport_stays_closed_without_database_readiness(monkeypatch):
+    from types import SimpleNamespace
+    from fastapi import HTTPException
+    import pytest
+    from backend import hosted_bank_policy
+
+    monkeypatch.setattr(hosted_bank_policy, "hosted_configured", lambda: True)
+    monkeypatch.setenv("RENDER", "true")
+    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(banking_database="unavailable")))
+    with pytest.raises(HTTPException) as blocked:
+        hosted_bank_policy.require_hosted_transport(request)
+    assert blocked.value.status_code == 503
+
+
 def test_both_public_analytics_versions_use_packaged_artifacts():
     project_root = Path(__file__).resolve().parents[1]
     public_analytics = project_root / "data" / "public" / "analytics" / "analytics_bundle.json"
