@@ -185,10 +185,14 @@ def main() -> None:
     parser.add_argument("--n-requests", type=int, default=None, help="Requests per baseline run")
     parser.add_argument("--scenario-requests", type=int, default=None, help="Optional separate request count for scenario/ablation runs")
     parser.add_argument("--workers", type=int, default=min(6, max(2, (os.cpu_count() or 4) // 2)))
+    parser.add_argument("--output-dir", type=Path, required=True, help="New directory for versioned experiment output")
+    parser.add_argument("--without-heldout", action="store_true", help="Skip held-out evaluation and per-validator exports")
     args = parser.parse_args()
 
     t0 = time.perf_counter()
     paths = PathConfig()
+    output_dir = args.output_dir
+    output_dir.mkdir(parents=True, exist_ok=False)
     cfg = V2Config()
     registry = load_world_registry(config=cfg)
 
@@ -271,17 +275,16 @@ def main() -> None:
     seed_df = pd.DataFrame(seed_rows)
     summary_df = summarize_paired_results(paired_wrappers)
 
-    paths.experiments_dir.mkdir(parents=True, exist_ok=True)
-    seed_df.to_csv(paths.experiments_dir / "seed_metrics.csv", index=False)
-    summary_df.to_csv(paths.experiments_dir / "paired_summary.csv", index=False)
+    seed_df.to_csv(output_dir / "seed_metrics.csv", index=False)
+    summary_df.to_csv(output_dir / "paired_summary.csv", index=False)
 
-    if sample_tc_run is not None:
-        export_trust_scores_csv(sample_tc_run, paths.experiments_dir / "trust_scores_seed2001.csv")
-        export_trust_schedule_metadata(sample_tc_run, paths.experiments_dir / "trust_schedule_seed2001.parquet")
+    if sample_tc_run is not None and not args.without_heldout:
+        export_trust_scores_csv(sample_tc_run, output_dir / "trust_scores_seed2001.csv")
+        export_trust_schedule_metadata(sample_tc_run, output_dir / "trust_schedule_seed2001.parquet")
 
     model_diag = (
         compute_heldout_model_diagnostics(sample_tc_run, registry, cfg)
-        if sample_tc_run is not None
+        if sample_tc_run is not None and not args.without_heldout
         else {"available": False}
     )
 
@@ -310,8 +313,8 @@ def main() -> None:
         "heldout_model_diagnostics": model_diag,
         "training_diagnostics": train_diag,
     }
-    export_versioned_json(bundle_payload, paths.experiments_dir / "analytics_bundle.json", run_id=f"exp_{args.mode}")
-    print(f"\nCompleted {len(jobs)} paired runs in {time.perf_counter()-t0:.1f}s -> {paths.experiments_dir}")
+    export_versioned_json(bundle_payload, output_dir / "analytics_bundle.json", run_id=f"exp_{args.mode}")
+    print(f"\nCompleted {len(jobs)} paired runs in {time.perf_counter()-t0:.1f}s -> {output_dir}")
 
 
 if __name__ == "__main__":

@@ -1,8 +1,23 @@
 # TrustChain V2 project status
 
+Protected Banking uses a versioned PostgreSQL checkpoint and journal with two roles. Its protected engine was tested beyond 96 manual payments and slot 1,200. Existing saved networks migrate on the first authorized open. See [Banking continuation and release verification](docs/BANKING_CONTINUATION_RELEASE.md) and the [previous Banking verification](docs/PERSISTENT_BANKING_RELEASE.md).
+
+The latest local Individual Mode activates coverage-aware, payment-triggered trust. Automatic Simulation and Continuous Mode retain fixed-window inference. See [payment-adaptive validation](docs/PAYMENT_ADAPTIVE_TRUST.md) for the current operational decision and release blockers.
+
+The local release candidate separates anonymous research from protected Banking. The production-compatible default allows one active network, and the local preview opts into two. See [local release candidate handoff](docs/LOCAL_RELEASE_CANDIDATE.md) for lifecycle, interface and verification details.
+
+## Local consensus correction and payment lab
+
+- The local engine uses the documented raw-stake rejection threshold when on-time stake falls short of acceptance quorum. The pre-declared validation protocol and matched diagnostics are recorded in [CONSENSUS_VALIDATION.md](docs/CONSENSUS_VALIDATION.md).
+- The Transactions page includes a paired lab with Individual and Continuous modes, idempotent payment admission, independent ledgers, attempt receipts and per-validator evidence. The existing scorer and observation schedule apply. Switching modes preserves state and pauses automatic admission until resumed.
+- Each network has its own expiring capability and state. WebSockets serve authenticated observations and ping replies. Public research labs retain the 96-payment and 1,200-slot limits. Research runs write to versioned local directories.
+- Deployment remains at the previously verified production code until explicitly approved. Temporary research labs remain in memory. Protected Banking recovers from PostgreSQL.
+- A local mixed run resolved 96 manual payments alongside 40,000 automatic requests on each side in 503 slots with exact conservation. The Windows process peaked at 319.35 MiB of resident memory. Render CPU and memory headroom remain unmeasured for this version.
+- The complete local suite passed 83 tests. The later focused run passed 12 tests on the final payment and consensus changes, including the browser flow for Individual Mode, a real trust update, mixed-traffic payment resolution, validator paging, and access denial for another browser. Frontend lint and the production build passed.
+
 ## Implemented
 
-- React, TypeScript, and Vite provide Home, Simulation, Validators, Transactions, Analytics, and Methodology. FastAPI serves REST and WebSocket routes. The live backend holds one shared, in-memory paired session, with separate Traditional PoS and TrustChain engines using common seeded exogenous inputs.
+- React, TypeScript and Vite provide Home, Simulation, Transactions and Results. How It Works, Validator Explorer and Protected Banking are available through those sections. FastAPI serves REST and WebSocket routes. Each network runs separate Traditional PoS and TrustChain engines on common seeded exogenous inputs.
 - The SimPy/NumPy simulator models 1,000 validators and 300 accounts. The approved HistGradientBoosting bundle uses 27 causal features and reports `histgb_bad240_27f_v2.0`. The paired live session uses 40,000 requests. The first score update follows 12,000 voting attempts and applies to the next slot. Consensus, ledger rules, and experimental design are captured in the [decision register](docs/ARCHITECTURE_AND_DECISIONS.md).
 - Committed public analytics report the scoped status `scoped_10base_200k_3scen_60k` and include scenario, ablation, and scale outputs. The stored one-million-request check reports 52.78 minutes and 2.0118 GB of peak traced allocations. That offline evidence does not measure container RSS or demonstrate fit on Render Free.
 

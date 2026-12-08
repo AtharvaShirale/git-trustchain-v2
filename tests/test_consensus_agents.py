@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import numpy as np
+from types import SimpleNamespace
 
 from trustchain.config import BankConfig, V2Config
 from trustchain.consensus import evaluate_block_consensus
@@ -10,6 +11,39 @@ from trustchain.bank import ExogenousDemandGenerator, Ledger, Mempool
 from trustchain.trust import select_proposer
 from trustchain.validators import load_world_registry
 from trustchain.validators.agents import build_proposed_block, compute_block_votes
+
+
+def test_rejection_is_possible_below_acceptance_quorum():
+    config = V2Config()
+    flags = np.ones(3, dtype=bool)
+    registry = SimpleNamespace(config=config, stake_int=np.array([34, 16, 50]), validator_id=np.arange(3))
+    result = evaluate_block_consensus(
+        registry, np.array([[False, True], [True, True], [True, False]]),
+        np.array([125., 200., 850.]), flags, flags, 650.,
+    )
+    rejection, undecided = result.tx_results
+    assert (rejection.outcome, rejection.decision_ms, rejection.deciding_validator_id) == (0, 125., 0)
+    assert (undecided.outcome, undecided.decision_ms) == (-1, 650.)
+
+
+def test_exact_one_third_no_is_not_rejection():
+    flags = np.ones(2, dtype=bool)
+    registry = SimpleNamespace(config=V2Config(), stake_int=np.array([1, 2]), validator_id=np.arange(2))
+    result = evaluate_block_consensus(registry, np.array([[False], [True]]), np.array([100., 900.]), flags, flags, 650.)
+    assert result.tx_results[0].outcome == -1
+    assert result.tx_results[0].no_stake_int == 1
+
+
+def test_timeline_selection_preserves_consensus_results():
+    flags = np.ones(2, dtype=bool)
+    registry = SimpleNamespace(config=V2Config(), stake_int=np.array([1, 2]), validator_id=np.arange(2))
+    args = (registry, np.array([[True, False], [True, False]]), np.array([100., 200.]), flags, flags, 650.)
+    all_timelines = evaluate_block_consensus(*args, include_timelines=True)
+    first_only = evaluate_block_consensus(*args, include_timelines=True, timeline_indices=(0,))
+    assert all(tx.timeline is not None for tx in all_timelines.tx_results)
+    assert first_only.tx_results[0].timeline == all_timelines.tx_results[0].timeline
+    assert first_only.tx_results[1].timeline is None
+    assert [tx.outcome for tx in first_only.tx_results] == [tx.outcome for tx in all_timelines.tx_results]
 
 
 def test_tc1_exact_two_thirds_raw_stake_boundaries():

@@ -13,6 +13,8 @@ from pathlib import Path
 from typing import Tuple
 
 # Module root: trustchain_v2/
+MAX_MANUAL_ACCOUNTS = 16
+
 PROJECT_ROOT: Path = Path(__file__).resolve().parents[2]
 
 

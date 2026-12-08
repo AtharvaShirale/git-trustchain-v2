@@ -22,6 +22,8 @@ logs
 *.xlsx
 *.parquet
 *.log
+*.zip
+tests
 .env
 .env.*
 !.env.example

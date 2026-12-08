@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timezone
 import os
 import shutil
 import subprocess
@@ -37,10 +38,12 @@ def main() -> None:
         train_n = 40_000 if args.mode == "smoke" else 200_000
         _run([py, "scripts/train_scorer.py", "--n-requests", str(train_n), "--workers", str(args.workers)])
 
-    _run([py, "scripts/run_experiments.py", "--mode", args.mode, "--workers", str(args.workers)])
+    output_dir = ROOT / "outputs" / datetime.now(timezone.utc).strftime("research_%Y%m%dT%H%M%S%fZ")
+    _run([py, "scripts/run_experiments.py", "--mode", args.mode, "--workers", str(args.workers),
+          "--output-dir", str(output_dir), *([] if args.authorize_reveal else ["--without-heldout"])])
 
     if args.with_scale_check:
-        _run([py, "scripts/run_scale_check.py"])
+        _run([py, "scripts/run_scale_check.py", "--output-file", str(output_dir / "scale_check_1m.json")])
 
     if args.authorize_reveal:
         _run([py, "scripts/post_reveal_eval.py", "--authorize-reveal"])

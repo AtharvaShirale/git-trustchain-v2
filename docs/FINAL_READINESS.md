@@ -1,0 +1,76 @@
+# Final readiness and predictive-validation gate
+
+## Preregistered comparison
+
+Before opening any new comparative predictions or outcomes, freeze the existing scorer, feature order, calibration choice, inference triggers, eligibility masks, 1,000-attempt window definitions and elapsed-evidence smoothing. Freeze the scenario, seeds, subgroup definitions, exclusion rules and report template. Keep the 1,000-attempt, fixed-250 and payment-triggered arms separate. A failed arm does not pass because another arm passed.
+
+Use the same causal voting evidence and compare the latest prediction available immediately before each preregistered decision landmark (payment resolution and matched network milestones). Begin after all three arms are eligible. Score the freshest eligible prediction, including carried-forward values. Preserve the time index and distinguish same-slot inference from next-slot selection. The target is dynamic Bad-240, with pre-turn and post-turn labels and exclusion of overlapping transition windows. Exclude inactive or prior-only observations from common predictive comparisons, but report newcomer eligibility, prior duration, and later performance separately.
+
+Report prevalence, ROC-AUC, average precision, Brier score, log loss, and fixed-bin reliability with bin counts. Pair arms by validator and time and weight validator identities equally. Bootstrap whole validator trajectories within preregistered scenarios to estimate simultaneous one-sided confidence bounds across arms and primary metrics. Where only a few independent workloads are available, report per-workload sensitivity and avoid population claims about unseen seeds. Treat a lack of precision as inconclusive.
+
+Use a conservative research screening gate with 95% simultaneous bounds: ROC-AUC and average precision may each decrease by at most 0.02 absolute, Brier may increase by at most 0.01, and log loss may increase by at most 0.03 natural-log units. These are proposed maximum tolerable degradations, not observed performance or guaranteed acceptable costs. Require the same bounds against the frozen control and compare calibration-in-the-large and the fixed-bin diagram. Before unblinding, verify that group sizes and planned precision are sufficient for low coverage, company bias, pre/post turn windows and newcomer conditions. An underpowered subgroup cannot be treated as a pass. Profile candidate reconstruction, inference, memory growth and actual next-slot latency separately, then require a bounded closed-loop run for the payment candidate before activation.
+
+## Evidence inventory and activation decision
+
+| Evidence | Provenance and permitted use |
+| --- | --- |
+| Operational scorer | The joblib metadata identifies `histgb_bad240_27f_v2.0`, 27 features, identity calibration with no fitted calibrator, and 700 training validator identities. It records Traditional stake-only seeds 1001–1010, 200,000 requests per seed, dynamic late-turner labels, and excluded transition windows. See `scripts/train_scorer.py` and `trustchain/ml/scorer.py`. |
+| Calibration and development | `outputs/diagnostics/training_calibration_summary.json` describes grouped out-of-fold calibration/model selection within the training partition. Validator groups are separated across folds, but the same pool informs model and calibration selection. It cannot supply independent candidate-comparison outcomes. |
+| Historical V2.0 analytics | `data/public/analytics/analytics_bundle.json` contains published aggregates for 300 holdout identities and 55,500 post-warm-up rows. The exporter in `scripts/run_experiments.py` derives its recorded classification target from the registry-level Bad-240 flag and publishes a separate late-turner trajectory. The aggregates omit row-level predictions, joins, outcome chronology and matched candidate predictions. The historical summaries have already been viewed. |
+| Corrected V2.1 analytics | `outputs/research_consensus_v2.1/analytics_bundle.json` explicitly lacks held-out diagnostics. The corrected bundle supports operational comparisons, including consensus regression checks, at the original cadence. |
+| Rolling and banking shadows | Prior development runs on seeds 2026 and 1937 demonstrate causal reconstruction and engineering feasibility. The model still operates over the same validator population, and neither run provides a permitted independent dynamic target join or a blind predictive comparison. |
+
+**Decision:** Live Individual, Continuous and Automatic inference remains the original 1,000-attempt control with EWMA alpha 0.30. There are no new prospective predictive metrics or results for either faster arm. The completion walkthrough exercised the existing scorer and banking flow. No new unlabelled cadence experiments, training, or held-out label reads were performed.
+
+The smallest defensible next evaluation is one read-only, independently controlled comparison on eligible withheld validator identities with a frozen, auditably disjoint split. The evaluator needs a permitted join from each estimate to the corresponding dynamic Bad-240 result, exact turn times or progression boundaries, subgroup membership, observation coverage, eligibility and newcomer timing. It also needs the causal voting stream or feature frames sufficient to reconstruct matching full-width phases and payment triggers. The identity split manifest must certify exclusion from fitting, calibration, feature and cadence tuning. Preserve isolated raw labels and release aggregate results only. Reuse a sufficient authorized trace if one is found. If none exists, generate only the necessary matched corrected-engine traces on the existing population after approval. A new validator population and model retraining are unnecessary prerequisites. The earlier offline replay cost is not an online latency estimate. A candidate that passes these gates still needs measured incremental online cost and a small closed-loop validation before activation.
+
+## New account feasibility and owner decision
+
+Keep exclusive profile assignment to the existing 300 accounts. The proposed new-account policy requires explicit approval for zero-balance manual-only issuance, funding from the authorized sender on each independent ledger, and exclusion of the new IDs from synthetic income as well as scheduled research demand. Also approve how manual-only parties are represented to company-bias features. The current ledger validates account IDs against the configured company count, daily rollover credits every ledger account while its aggregate issuance is based on that count, and the observation tracker indexes fixed-size per-company arrays. A new account inserted in isolation would fail those assumptions. An approved implementation would introduce a bounded session-local identity namespace, split synthetic-income eligibility from ledger membership, preserve the bias vocabulary or introduce an explicitly validated mapping, and test conservation, expiry, fees, limits, side-specific nonces and role invalidation before release.
+
+## Local banking changes and security checks
+
+- Banking separates current balances from settlement receipts, labels simulated fees and total debit before submission, explains how queued traffic can affect current balances and retains a manual-only history. Phone-width rows place both policies' outcomes side by side without horizontal table scrolling.
+- Sign out clears the tab's customer access. If a capability is revoked or invalidated by reset, a 401 clears the cached account, receipt and pending submission draft and returns the browser to the sign-in form. A retry of an uncertain submission can reuse its key for the same session, account and payment details in the same tab. Late poll responses from before a submit cannot replace its immediate pending state.
+- The observer dashboard now includes committed, rejected and pending counts by ledger. Pending counts include already queued manual admissions. Observer responses remain aggregate-only.
+- Concurrent identical HTTP requests returned the same payment ID. A conflicting payload with the same key received 409. Another customer could not create an overlapping Individual Mode payment, read the receipt, or reset. Revocation blocked subsequent reads. Session reset invalidated both roles and cleared a pending request as part of a new simulation generation. Accepted payments remain authoritative until settlement or whole-session reset, even if the customer code is revoked. Existing per-generation locks serialize owner and customer state transitions.
+
+## Storage and deployment readiness
+
+**Recommendation:** Keep a disposable in-memory session for a supervised live demonstration, with explicit reset or restart messaging and local preparation before use. A hosted session may follow the same model only if the audience accepts a clean restart and fresh invitations. Resume requirements call for a versioned, crash-consistent checkpoint across both ledgers, pending work, fee and nonce state, idempotency keys, ownership, observations, feature histories, trust, clocks, RNG progression and authorization. Checkpoint access and restores would need isolation and compatibility tests. A history-only database would restore an inconsistent session. Render Free services have ephemeral filesystems, spin down after 15 minutes without inbound traffic and can restart. [Render Free](https://render.com/docs/free)
+
+**Keep the hosted research configuration separate from local Banking.** The Vercel build uses public Vite API and WebSocket origins. The Render Dockerfile installs the pinned requirements and mounts private operational assets at runtime. Keep credentials and model/workbook material out of all `VITE_*` settings and out of the image. The local administration code, loopback admission, and its bootstrap flow are local-only. No currently approved hosted banking administrator identity or effective equivalent is configured. [Vite on Vercel](https://vercel.com/docs/frameworks/frontend/vite) · [Render secret files](https://render.com/docs/configure-environment-variables)
+
+A later release of the current research UI needs publication of only the approved corrected V2.1 aggregate bundle and scale summary under versioned public paths, along with a server lookup and an image-level check for both versions. `backend/main.py` currently finds corrected data in an ignored local `outputs` directory. The Docker build excludes that directory and ships the historical public data. Deploying the current frontend without resolving this dependency would leave its default corrected view unavailable.
+
+Before considering hosted Banking, approve a restricted audience and a separate authenticated operator bootstrap with revocable, expiring operator and invite capabilities. Separate public aggregate reads from live mutation and customer endpoints. Preserve explicit origin allowlists and enforce HTTPS/WSS, server-side role checks, bounded request concurrency, token redaction, session generation checks, rate limits, and bounded reconnect backoff. Verify behavior with the production proxy and multiple browser contexts. The current localhost guard stays in place. [Render WebSockets](https://render.com/docs/websocket)
+
+The handoff records the current Render Free instance as 512 MB and 0.1 CPU. Prior local RSS and offline traced allocations do not establish headroom on that instance. Under separate deployment approval, first verify secret asset load, corrected and historical versions, allowed and denied HTTP origins and WebSocket handshakes, cold-start restoration messaging, and process RSS and CPU at representative bounded traffic. Maintain one authoritative session process until partitioning is designed. Agree on rollback before changing environment or Git settings; Vercel and Render can deploy automatically from linked configuration. [Render Free](https://render.com/docs/free) · [Vercel builds and Git deployment](https://vercel.com/docs/builds)
+
+## Seven-page walkthrough and integration results
+
+The isolated walkthrough exercised the built site on loopback at desktop width and at 390 px. The normal localhost preview was also verified after restarting the backend. The current backend restart cleared the prior in-memory session; the existing private administrator code remains valid.
+
+| Page | Verified in the browser |
+| --- | --- |
+| Home | Block Mesh canvas and the interactive Draw slider updated. |
+| Simulation | Owner WebSocket showed Backend Live. Two Automatic Simulation steps produced both real validator canvases and both consensus charts. The accessible validator summary opened and switched back to its canvas. |
+| Validators | Live rows loaded, a validator detail opened, and Escape closed its drawer. |
+| Transactions | Prepared the learned lab, observed the customer payment in lookup, opened attempt-level proposer and validator responses, and verified the receipt page header was no longer sticky. |
+| Analytics | Verified the corrected V2.1 benchmark and the separately selectable historical V2.0 held-out view. |
+| Methodology | Checked the explanation of identity/no fitted calibration. |
+| Banking | Verified assigned balances, fee and total debit, three customer submissions, both outcomes in phone-width history rows, aggregate rejected/pending observer counts, and stale customer view cleared after revocation. |
+
+All seven navigation items were usable without document overflow at 390 px. Customer and observer credentials received no owner WebSocket access. Both validator-grid and consensus-chart renderer files matched the approved source hashes.
+
+Preparation in seed 2081 took 11.34 s in the walkthrough. It reached trust version 1 at slot 138 with 12,054 voting attempts and 300 outstanding scheduled requests on each ledger. Each of the three payments was for 100 simulated units and passed exact conservation. The first was included in different slots and finalized sooner in TrustChain in this run. The next two had the same finality on both ledgers, with different proposers. All three used trust version 1 and admitted no further scheduled traffic. These are workflow observations, not predictive evidence.
+
+| Payment | Traditional PoS proposer / finality | TrustChain proposer / finality |
+| --- | --- | --- |
+| 40000 | Validator 005 / 48.176 s | Validator 655 / 24.272 s |
+| 40001 | Validator 542 / 180.073 ms | Validator 547 / 180.073 ms |
+| 40002 | Validator 764 / 173.945 ms | Validator 766 / 173.945 ms |
+
+Ten focused tests passed across banking roles and concurrency, payments and conservation, Continuous Mode, rejection and customer failure receipt mapping. The frontend build and seven-page walkthrough passed. No Git push or deployment occurred. Evidence is under `outputs/final-readiness/`, with screenshots of Banking desktop/mobile, the research receipt and observer view.
+
+Important implementation files are `backend/demo_bank.py`, `frontend/src/api/client.ts`, `frontend/src/pages/BankingPage.tsx`, `frontend/src/styles/research.css` and `tests/test_demo_bank.py`. The remaining owner decisions concern authorized independent outcomes for predictive validation, approval of the proposed new-account policy, and the audience, operator access and session-loss policy if hosted Banking is needed.

@@ -1,11 +1,19 @@
-import React, { useCallback, useEffect, useState } from "react";
+import { DetailSection } from "../components/DetailSection";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
 import type { SystemSide, TransactionRow } from "../types";
+import { PaymentLab } from "../components/PaymentLab";
 
-export const TransactionsPage: React.FC = () => {
+export const TransactionsPage: React.FC<{ sessionGeneration?: string; protectedNetwork?: boolean }> = ({ sessionGeneration, protectedNetwork }) => {
   const [system, setSystem] = useState<SystemSide>("trustchain");
   const [statusFilter, setStatusFilter] = useState("all");
   const [search, setSearch] = useState("");
+  const [query, setQuery] = useState("");
+  const [historyOpen, setHistoryOpen] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => { setQuery(search.trim()); setPage(1); }, 300);
+    return () => window.clearTimeout(timer);
+  }, [search]);
   const [page, setPage] = useState(1);
   const [rows, setRows] = useState<TransactionRow[]>([]);
   const [total, setTotal] = useState(0);
@@ -16,35 +24,51 @@ export const TransactionsPage: React.FC = () => {
     receiver_current_balance: number;
   }) | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const refreshId = useRef(0);
+  const detailId = useRef(0);
+  const [loading, setLoading] = useState(false);
+  const invalidateSelection = () => { detailId.current++; setSelected(null); };
 
   const loadTxs = useCallback(async () => {
+    if (!historyOpen) return;
+    const requestId = ++refreshId.current;
     setError(null);
+    setLoading(true);
     try {
       const res = await api.transactions({
         system,
         status: statusFilter,
-        search,
+        search: query,
         page,
         page_size: 25,
       });
+      if (requestId !== refreshId.current) return;
       setRows(res.items);
       setTotal(res.total);
       setLedgerSummary(res.ledger_summary);
     } catch (err) {
+      if (requestId !== refreshId.current) return;
       setError(err instanceof Error ? err.message : "Failed to load transactions");
+    } finally {
+      if (requestId === refreshId.current) setLoading(false);
     }
-  }, [system, statusFilter, search, page]);
+  }, [system, statusFilter, query, page, historyOpen]);
 
   useEffect(() => {
     void loadTxs();
-  }, [loadTxs]);
+    return () => { refreshId.current += 1; detailId.current += 1; };
+  }, [loadTxs, sessionGeneration]);
+
+  useEffect(() => { setSelected(null); }, [sessionGeneration]);
 
   const inspectTx = async (txId: number) => {
+    const request = ++detailId.current;
+    setSelected(null);
     try {
       const d = await api.transactionDetail(txId, system);
-      setSelected(d);
+      if (request === detailId.current) setSelected(d);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load transaction detail");
+      if (request === detailId.current) setError(err instanceof Error ? err.message : "Failed to load transaction detail");
     }
   };
 
@@ -59,43 +83,44 @@ export const TransactionsPage: React.FC = () => {
 
   return (
     <div className="container">
-      <h1 className="section-heading">Transactions &amp; Ledger Explorer</h1>
+      <h1 className="section-heading">Transactions</h1>
       <p className="section-sub">
-        Track transaction lifecycle states from external request admission through mempool waiting,
-        slot inclusion, consensus outcome, and deterministic ledger commit. All balances use
-        simulated monetary units.
+        Make a simulated payment and compare how both ledgers process it.
       </p>
+
+      <PaymentLab refreshExplorer={loadTxs} sessionGeneration={sessionGeneration} protectedNetwork={protectedNetwork} />
+      <DetailSection className="ledger-explorer" onOpenChange={setHistoryOpen} title={<>Transaction History</>}>
 
       <div className="stat-strip" style={{ marginBottom: 16 }}>
         <div className="stat-box">
-          <div className="stat-label">Modelled Day</div>
-          <div className="stat-value tabular">{String(ledgerSummary.current_day ?? 0)}</div>
+          <div className="stat-label">Modelled day</div>
+          <div className="stat-value tabular">{ledgerSummary.current_day == null ? "—" : String(ledgerSummary.current_day)}</div>
         </div>
         <div className="stat-box">
           <div className="stat-label">Committed Txs</div>
-          <div className="stat-value tabular">{Number(ledgerSummary.committed_count ?? 0).toLocaleString()}</div>
+          <div className="stat-value tabular">{ledgerSummary.committed_count == null ? "—" : Number(ledgerSummary.committed_count).toLocaleString()}</div>
         </div>
         <div className="stat-box">
           <div className="stat-label">Rejected Txs</div>
-          <div className="stat-value tabular">{Number(ledgerSummary.rejected_count ?? 0).toLocaleString()}</div>
+          <div className="stat-value tabular">{ledgerSummary.rejected_count == null ? "—" : Number(ledgerSummary.rejected_count).toLocaleString()}</div>
         </div>
         <div className="stat-box">
           <div className="stat-label">Expired Txs</div>
-          <div className="stat-value tabular">{Number(ledgerSummary.expired_count ?? 0).toLocaleString()}</div>
+          <div className="stat-value tabular">{ledgerSummary.expired_count == null ? "—" : Number(ledgerSummary.expired_count).toLocaleString()}</div>
         </div>
         <div className="stat-box">
           <div className="stat-label">Mempool Pending</div>
-          <div className="stat-value tabular">{Number(ledgerSummary.mempool_size ?? 0).toLocaleString()}</div>
+          <div className="stat-value tabular">{ledgerSummary.mempool_size == null ? "—" : Number(ledgerSummary.mempool_size).toLocaleString()}</div>
         </div>
         <div className="stat-box">
           <div className="stat-label">Fees Collected</div>
-          <div className="stat-value tabular">{Number(ledgerSummary.fees_collected ?? 0).toLocaleString()} units</div>
+          <div className="stat-value tabular">{ledgerSummary.fees_collected == null ? "—" : Number(ledgerSummary.fees_collected).toLocaleString()} units</div>
         </div>
         <div className="stat-box">
           <div className="stat-label">Accounting Integrity</div>
           <div className="stat-value">
-            <span className={`badge ${ledgerSummary.conservation_ok ? "badge-accept" : "badge-neutral"}`}>
-              {ledgerSummary.conservation_ok ? "Conserved" : "Pending"}
+            <span className={`badge ${ledgerSummary.conservation_ok == null ? "badge-neutral" : ledgerSummary.conservation_ok ? "badge-accept" : "badge-reject"}`}>
+              {ledgerSummary.conservation_ok == null ? "Pending" : ledgerSummary.conservation_ok ? "Conserved" : "Mismatch"}
             </span>
           </div>
         </div>
@@ -109,9 +134,10 @@ export const TransactionsPage: React.FC = () => {
               aria-label="System selector"
               value={system}
               onChange={(e) => {
+                invalidateSelection();
+                refreshId.current++;
                 setSystem(e.target.value as SystemSide);
                 setPage(1);
-                setSelected(null);
               }}
             >
               <option value="trustchain">TrustChain Ledger</option>
@@ -123,12 +149,15 @@ export const TransactionsPage: React.FC = () => {
               aria-label="Status filter"
               value={statusFilter}
               onChange={(e) => {
+                invalidateSelection();
+                refreshId.current++;
                 setStatusFilter(e.target.value);
                 setPage(1);
               }}
             >
               <option value="all">All Lifecycle States</option>
               <option value="committed">Committed</option>
+              <option value="accepted">Accepted without commit</option>
               <option value="waiting">Waiting</option>
               <option value="undecided">Undecided</option>
               <option value="rejected">Rejected</option>
@@ -138,12 +167,12 @@ export const TransactionsPage: React.FC = () => {
             <input
               type="text"
               className="input-light"
-              style={{ minWidth: 245 }}
-              placeholder="Search Tx ID or Account (e.g. 007)"
+              style={{ width: "min(100%, 270px)" }}
+              aria-label="Search by transaction or account" placeholder="Transaction or account ID"
               value={search}
               onChange={(e) => {
+                invalidateSelection();
                 setSearch(e.target.value);
-                setPage(1);
               }}
             />
           </div>
@@ -154,7 +183,7 @@ export const TransactionsPage: React.FC = () => {
         </div>
       </div>
 
-      {error && <div className="notice notice-error" style={{ marginBottom: 14 }}>{error}</div>}
+      {error && <div role="alert" className="notice notice-error" style={{ marginBottom: 14 }}>{error}</div>}
 
       <div className={selected ? "grid-2" : ""}>
         <div className="panel">
@@ -165,7 +194,7 @@ export const TransactionsPage: React.FC = () => {
             </span>
           </div>
 
-          {rows.length === 0 ? (
+          {error ? <p role="status">Transaction history is unavailable.</p> : loading && rows.length === 0 ? <p className="notice" role="status">Loading ledger entries…</p> : rows.length === 0 ? (
             <div className="notice">
               No transactions match this filter yet. Run or step the live simulation to generate traffic.
             </div>
@@ -185,13 +214,13 @@ export const TransactionsPage: React.FC = () => {
                 </thead>
                 <tbody>
                   {rows.map((tx) => (
-                    <tr key={tx.tx_id} className="clickable" onClick={() => void inspectTx(tx.tx_id)}>
-                      <td className="mono">#{tx.tx_id}</td>
+                    <tr key={tx.tx_id}>
+                      <td className="mono"><button type="button" className="btn btn-outline btn-sm" onClick={() => void inspectTx(tx.tx_id)}>#{tx.tx_id}</button></td>
                       <td className="mono">
                         {String(tx.sender).padStart(3, "0")} -&gt; {String(tx.receiver).padStart(3, "0")}
                       </td>
                       <td className="tabular">
-                        {tx.amount.toFixed(2)} ({tx.fee.toFixed(0)})
+                        {tx.amount.toFixed(2)} ({tx.fee.toFixed(2)})
                       </td>
                       <td className="tabular">{tx.nonce}</td>
                       <td className="tabular">{tx.attempt_count}</td>
@@ -230,7 +259,7 @@ export const TransactionsPage: React.FC = () => {
           <div className="panel">
             <div className="panel-header">
               <h2 className="panel-title">Transaction #{selected.tx_id} Detail</h2>
-              <button type="button" className="btn btn-outline btn-sm" onClick={() => setSelected(null)}>
+              <button type="button" className="btn btn-outline btn-sm" onClick={invalidateSelection}>
                 Close
               </button>
             </div>
@@ -255,6 +284,7 @@ export const TransactionsPage: React.FC = () => {
           </div>
         )}
       </div>
+      </DetailSection>
     </div>
   );
 };

@@ -15,7 +15,7 @@
 
 3. **Runtime & Public Label Isolation:**
    - The backend reads the private validator workbook to construct the simulated world's behaviour. Runtime ML scoring does not read training labels or the sealed evaluation sheet. Public APIs, WebSocket streams, and the frontend receive public validator fields and derived scores only.
-   - Runtime ML scoring loads a pre-trained, validator-grouped out-of-fold calibrated Joblib artifact (`models/trustchain_histgb_v2.joblib`) without online refitting.
+   - Runtime ML scoring loads a pre-trained Joblib artifact (`models/trustchain_histgb_v2.joblib`) without online refitting. Validator-grouped out-of-fold evaluation compared identity, Platt, and isotonic calibration. The operational artifact selected identity and applies no fitted probability calibrator.
 
 4. **Decoupled Banking Ledger & Exact Accounting:**
    - Exogenous Poisson requests enter chain-local mempool queues without executing transfers at arrival.
@@ -30,7 +30,7 @@
 | Slot Timing & Capacity | `12 s` virtual slot, max `B = 100` txs/block | Models genuine queuing, mempool retries, block utilization, and empty/missed slot capacity loss. |
 | Baseline Arrival Rate & TTL | `7.5 req/s` (`90 req/slot`), `max_tx_age_slots = 60` (`8.0 req/s` retained as `overload_8rps` stress scenario) | Empirical calibration showed `8.0 req/s` (`96 req/slot`) chronically exceeds Traditional PoS sustained capacity (~93 tx/slot due to ~7% `always_no` + `offline` empty/missed slots); `7.5 req/s` remains stationary with genuine bursts (`max mempool ~429`). |
 | Voting Deadline `D` | `650.0 ms` | Calibrated on dev runs after fixing `honest_unreliable_slow` block broadcast delay: Honest miss `0.18%` (<1% goal), Slow miss `46.68%` (within 25%-50% target). |
-| ML Model & Target | `HistGradientBoostingClassifier` only, targeting `Bad-240` (`0` = reliable, `1` = unreliable, `p_bad = P(unreliable)`) across 27 history features | Explicitly excludes Random Forest; trained offline on 10 stake-only seeds (700 permitted `train_labels.csv` IDs) with dynamic late-turner labels (`0` pre-30%, `1` post-30%, drop transition window) and validator-grouped OOF Platt/Isotonic calibration. |
+| ML Model & Target | `HistGradientBoostingClassifier` only, targeting `Bad-240` (`0` = reliable, `1` = unreliable, `p_bad = P(unreliable)`) across 27 history features | Explicitly excludes Random Forest; trained offline on 10 stake-only seeds (700 permitted `train_labels.csv` IDs) with dynamic late-turner labels (`0` pre-30%, `1` post-30%, drop transition window) and validator-grouped OOF calibration comparison. Identity was selected. |
 | Proposer Selection Mode | Weighted random draw (`weighted_draw`) primary; `argmax` tested in dedicated scenario (`argmax_vs_draw`) | Prevents deterministic monopolization by a single top validator while steadily shifting block proposal away from unreliable nodes. |
 | Cold-Start Policy | 25th percentile of active `effective_trust`, pinned for newcomer initialization window (`mid_run_joiners` scenario) | Protects against cold-start gaming while giving legitimate late joiners an initial opportunity to earn trust. |
 

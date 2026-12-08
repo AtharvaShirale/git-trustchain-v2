@@ -13,7 +13,7 @@ Single unified V2 engine supporting both Traditional PoS and TrustChain policies
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Dict, List, Optional, Sequence
 import numpy as np
 import pandas as pd
@@ -39,7 +39,11 @@ from trustchain.validators.agents import BlockBuildResult, build_proposed_block,
 from trustchain.consensus import BlockConsensusResult, evaluate_block_consensus
 from trustchain.features import ClosedWindowRecord, ObservationTrackerV2
 from trustchain.ml import IncrementalHistoryTracker, OfflineTrustScorer, non_ml_agreement_scores
+from trustchain.ml.payment_adaptive import PaymentAdaptiveTrust
 from trustchain.trust import PolicyName, ProposerSelectionRecord, SelectionMode, TrustEngine, TrustSnapshot, select_proposer
+from .payment import PaymentAttempt
+
+LAB_MAX_SLOTS = 1200
 
 
 @dataclass
@@ -130,6 +134,8 @@ class SlotSimulatorV2:
         use_recency: bool = True,
         capture_live_detail: bool = False,
         max_slots: Optional[int] = None,
+        interactive: bool = False,
+        retain_research_history: bool = True,
     ):
         self.registry = registry
         self.public_table = public_table
@@ -143,6 +149,12 @@ class SlotSimulatorV2:
         self.config = config or registry.config
         self.bank_cfg = bank_config or BankConfig()
         self.capture_live_detail = capture_live_detail
+        self.interactive = interactive
+        self.retain_research_history = retain_research_history
+        self._auto_clock_ms = 0.0
+        self._bank_day_origin = None
+        self._manual_queue: list[ExogenousRequest] = []
+        self.payment_attempts: dict[int, list[PaymentAttempt]] = {}
 
         if self.policy == "trustchain" and self.scorer_mode == "offline_ml" and self.scorer is None:
             raise ValueError("OfflineTrustScorer is required for trustchain policy in offline_ml mode")
@@ -170,10 +182,13 @@ class SlotSimulatorV2:
             floor=floor,
             use_recency=use_recency,
         )
+        self.payment_adaptive = None
 
         # Tracking buffers
         self.all_txs: Dict[int, V2Transaction] = {}
         self.slot_records: List[SlotRecord] = []
+        self.slot_totals = (0, 0, 0, 0)
+        self.keep_slot_records = True
         self.trust_rows: List[Dict[str, Any]] = []
         self._arrived_count = 0
         self._total_attempts = 0
@@ -182,7 +197,9 @@ class SlotSimulatorV2:
         self._slot_idx = 0
 
         # Bound max slots reasonably after all requests arrive
-        if max_slots is not None:
+        if interactive:
+            self.max_slots = LAB_MAX_SLOTS
+        elif max_slots is not None:
             self.max_slots = int(max_slots)
         else:
             last_arrival = self.requests[-1].arrival_ms if self.requests else 0.0
@@ -194,7 +211,84 @@ class SlotSimulatorV2:
         self._record_trust_application_rows(window_idx=0, applied_from_slot=0, snap=init_snap)
 
         # Register SimPy arrival process
-        self.env.process(self._arrival_process())
+        if not interactive:
+            self.env.process(self._arrival_process())
+
+    def queue_payment(self, request: ExogenousRequest) -> None:
+        self._manual_queue.append(request)
+        self.payment_attempts[request.req_id] = []
+
+    def enable_payment_adaptive(self) -> None:
+        if self.policy != "trustchain" or self.scorer_mode != "offline_ml" or self._total_attempts:
+            raise ValueError("Adaptive observations must start on a new learned TrustChain session")
+        self.payment_adaptive = PaymentAdaptiveTrust(self.observer, self.history_tracker, self.scorer)
+
+    def live_trust_snapshot(self) -> TrustSnapshot:
+        if self.payment_adaptive is not None and self.payment_adaptive.snapshot is not None:
+            return self.payment_adaptive.snapshot
+        return self.trust_engine.current_snapshot()
+
+    def use_canonical_trust(self) -> None:
+        if self.payment_adaptive is None:
+            return
+        if self.payment_adaptive.snapshot is not None:
+            self.trust_engine.trust_version += 1
+        self.payment_adaptive.clear()
+
+    def payment_had_on_time_votes(self, payment_id: int) -> bool:
+        return any(np.any(attempt.active & attempt.online &
+                         (attempt.reply_ms <= attempt.summary["deadline_ms"]))
+                   for attempt in self.payment_attempts[payment_id])
+
+    def apply_payment_trust(self, payment_id: int) -> Optional[dict]:
+        if self.payment_adaptive is None:
+            return None
+        if self.payment_adaptive.canonical_closed_at_slot == self._slot_idx - 1:
+            return {"status": "canonical_boundary"}
+        active = self.public_table.join_window <= (
+            self._slot_idx * self.config.txs_per_slot_equiv // self.config.window_size
+        )
+        version = self.trust_engine.trust_version
+        previous = (self.payment_adaptive.snapshot, self.payment_adaptive.status, self.payment_adaptive.last_inference)
+        try:
+            event = self.payment_adaptive.evaluate(
+                self.trust_engine.current_snapshot(), active, self.observer.c,
+                self.payment_had_on_time_votes(payment_id),
+            )
+        except Exception:
+            # Settlement has already occurred. Preserve the last usable draw policy.
+            self.payment_adaptive.snapshot, self.payment_adaptive.status, self.payment_adaptive.last_inference = previous
+            return {"status": "unavailable"}
+        snapshot = self.payment_adaptive.snapshot
+        if snapshot is not None and snapshot.trust_version > version:
+            self.trust_engine.trust_version = snapshot.trust_version
+            event["applied_from_slot"] = self._slot_idx
+            event["trust_version"] = snapshot.trust_version
+        return event
+
+    def _admit_lab_requests(self, slot_start_ms: float, automatic: bool) -> None:
+        if automatic:
+            if self._slot_idx:
+                self._auto_clock_ms += self.config.slot_duration_ms
+            while self._arrived_count < self.total_requests:
+                request = self.requests[self._arrived_count]
+                if request.arrival_ms > self._auto_clock_ms:
+                    break
+                arrived_at = slot_start_ms - (self._auto_clock_ms - request.arrival_ms)
+                admitted_slot = int(arrived_at // self.config.slot_duration_ms)
+                self.ledger.advance_day_to(request.request_day)
+                self.mempool.admit_request(replace(request, arrival_ms=arrived_at), self.ledger, admitted_slot)
+                self._arrived_count += 1
+        if self.max_slots is None and self._slot_idx >= LAB_MAX_SLOTS:
+            if self._bank_day_origin is None:
+                self._bank_day_origin = (self._slot_idx, self.ledger.current_day)
+            start_slot, start_day = self._bank_day_origin
+            expected_per_slot = self.config.arrival_rate_per_sec * self.config.slot_duration_ms / 1000
+            elapsed_days = int((self._slot_idx - start_slot) * expected_per_slot // self.bank_cfg.txs_per_day)
+            self.ledger.advance_day_to(start_day + elapsed_days)
+        for request in self._manual_queue:
+            self.mempool.admit_request(request, self.ledger, self._slot_idx)
+        self._manual_queue.clear()
 
     def _arrival_process(self):
         """SimPy process admitting shared external requests at their Poisson arrival times."""
@@ -209,6 +303,8 @@ class SlotSimulatorV2:
             self._arrived_count += 1
 
     def is_finished(self) -> bool:
+        if self.interactive:
+            return self.max_slots is not None and self._slot_idx >= self.max_slots
         all_arrived = self._arrived_count >= self.total_requests
         drained = self.mempool.size() == 0
         return (all_arrived and drained) or (self._slot_idx >= self.max_slots)
@@ -222,6 +318,8 @@ class SlotSimulatorV2:
         applied_from_slot: int,
         snap: TrustSnapshot,
     ) -> None:
+        if not self.retain_research_history:
+            return
         vids = self.public_table.validator_id
         for i in range(self.public_table.n_validators):
             self.trust_rows.append(
@@ -235,7 +333,7 @@ class SlotSimulatorV2:
                 }
             )
 
-    def step_slot(self, capture_detail: Optional[bool] = None) -> Optional[LiveSlotBundle]:
+    def step_slot(self, capture_detail: Optional[bool] = None, automatic: bool = False) -> Optional[LiveSlotBundle]:
         """Advance virtual time to the next slot and execute the complete slot lifecycle."""
         if self.is_finished():
             return None
@@ -245,7 +343,9 @@ class SlotSimulatorV2:
         slot_start_ms = float(t * self.config.slot_duration_ms)
 
         # Advance SimPy clock to slot_start_ms so only requests with arrival_ms <= slot_start_ms are in mempool
-        if slot_start_ms > float(self.env.now):
+        if self.interactive:
+            self._admit_lab_requests(slot_start_ms, automatic)
+        elif slot_start_ms > float(self.env.now):
             self.env.run(until=slot_start_ms)
 
         # Rule #1 invariant verification at slot start
@@ -255,7 +355,7 @@ class SlotSimulatorV2:
             raise RuntimeError("Rule #1 violation: public_table.stake_int modified")
 
         # 1. Immutable trust snapshot BEFORE slot begins
-        snap = self.trust_engine.current_snapshot()
+        snap = self.live_trust_snapshot()
 
         # 2. Exogenous environmental step (shared joining schedule based on slot_idx)
         exogenous_obs_win = int((t * self.config.txs_per_slot_equiv) // self.config.window_size)
@@ -329,6 +429,7 @@ class SlotSimulatorV2:
             deadline_ms=self.config.voting_deadline_ms,
             config=self.config,
             include_timelines=detail,
+            timeline_indices=(0,),
             expected_raw_stake_int=self._base_reg_stake_int,
         )
 
@@ -344,6 +445,7 @@ class SlotSimulatorV2:
         pending_closed_windows: List[ClosedWindowRecord] = []
         block_summaries: List[Dict[str, Any]] = []
         featured_timeline: Optional[Dict[str, Any]] = None
+        evidence_probabilities: Optional[np.ndarray] = None
         block_outcomes: List[int] = []
         block_senders: List[int] = []
         block_receivers: List[int] = []
@@ -364,6 +466,8 @@ class SlotSimulatorV2:
             self._total_attempts += 1
 
             is_valid = bool(ledger_valid[j])
+            attempts = self.payment_attempts.get(tx.req_id)
+            before = self.payment_accounts(tx) if attempts is not None else None
             if tx_res.outcome == 1:
                 acc_cnt += 1
                 decision_times.append(tx_res.decision_ms)
@@ -391,6 +495,40 @@ class SlotSimulatorV2:
                 und_cnt += 1
                 tx.failure_reason = ledger_reasons[j]
                 self.mempool.return_undecided(tx)
+
+            if attempts is not None:
+                if evidence_probabilities is None:
+                    active_raw_stake = float(self.public_table.stake[env_state.active].sum())
+                    evidence_probabilities = selection.all_probabilities
+                    if self.selection_mode == "argmax":
+                        evidence_probabilities = np.zeros_like(evidence_probabilities)
+                        evidence_probabilities[selection.proposer_id] = 1
+                attempts.append(PaymentAttempt(
+                    summary={
+                        "slot": t, "proposer_id": selection.proposer_id,
+                        "proposer_weight": selection.proposer_weight,
+                        "proposer_effective_trust": selection.effective_trust,
+                        "proposer_raw_stake": selection.raw_stake,
+                        "stake_only_probability": selection.raw_stake / active_raw_stake,
+                        "selection_mode": selection.mode,
+                        "shared_draw": selection.u_draw if selection.mode == "weighted_draw" else None,
+                        "proposer_probability": float(evidence_probabilities[selection.proposer_id]),
+                        "trust_version": snap.trust_version, "nonce": tx.nonce,
+                        "outcome": tx_res.outcome, "status": tx.status.value,
+                        "block_validation": ledger_reasons[j].value,
+                        "ledger_validation": tx.failure_reason.value if tx_res.outcome == 1 else None,
+                        "deadline_ms": self.config.voting_deadline_ms,
+                        "decision_offset_ms": tx_res.decision_ms, "decision_ms": abs_decision_ms,
+                        "deciding_validator_id": tx_res.deciding_validator_id,
+                        "yes_stake_int": tx_res.yes_stake_int, "no_stake_int": tx_res.no_stake_int,
+                        "total_active_stake_int": tx_res.total_active_stake_int,
+                        "before": before, "after": self.payment_accounts(tx),
+                    },
+                    active=env_state.active, online=env_state.online,
+                    votes=votes_matrix[:, j].copy(), reply_ms=bundle_reply_ms,
+                    weights=selection.all_weights, probabilities=evidence_probabilities,
+                    trust=snap.effective_trust,
+                ))
 
             if detail:
                 if featured_timeline is None and tx_res.timeline is not None:
@@ -423,7 +561,7 @@ class SlotSimulatorV2:
                 )
 
         if len(block_txs) > 0:
-            pending_closed_windows = self.observer.record_block_attempts(
+            observation = dict(
                 slot_idx=t,
                 votes_matrix=votes_matrix,
                 bundle_reply_ms=bundle_reply_ms,
@@ -434,6 +572,9 @@ class SlotSimulatorV2:
                 receivers=block_receivers,
                 validator_ids=self.public_table.validator_id,
             )
+            if self.payment_adaptive is not None:
+                self.payment_adaptive.record(observation)
+            pending_closed_windows = self.observer.record_block_attempts(**observation)
 
         # 9. Mempool expiry & conservation verification
         expired_txs = self.mempool.expire_stale(current_slot=t, ledger=self.ledger)
@@ -461,6 +602,8 @@ class SlotSimulatorV2:
                 predicted_p_bad=p_bad,
                 active_at_window_end=env_state.active,
             )
+            if self.payment_adaptive is not None:
+                self.payment_adaptive.close(closed, self.history_tracker)
             # Record trust scores keyed by the NEXT application window index (strictly causal)
             self._record_trust_application_rows(
                 window_idx=closed.window_idx + 1,
@@ -509,7 +652,11 @@ class SlotSimulatorV2:
             tx_attempts_cumulative=self._total_attempts,
             closed_windows_in_slot=closed_ids,
         )
-        self.slot_records.append(slot_rec)
+        slots, missed, transactions, invalid = self.slot_totals
+        self.slot_totals = (slots + 1, missed + int(slot_rec.proposer_status in ("missed_offline", "empty_always_no")),
+                            transactions + slot_rec.block_tx_count, invalid + slot_rec.block_invalid_count)
+        if self.keep_slot_records:
+            self.slot_records.append(slot_rec)
         self._slot_idx += 1
 
         if not detail:
@@ -555,6 +702,17 @@ class SlotSimulatorV2:
             ledger_summary=ledger_summary,
             closed_windows=pending_closed_windows,
         )
+
+    def payment_accounts(self, tx: V2Transaction | ExogenousRequest) -> dict:
+        states = {}
+        for role, account_id in (("sender", tx.sender), ("receiver", tx.receiver)):
+            account = self.ledger.accounts[account_id]
+            states[role] = {
+                "balance_minor": account.balance_minor,
+                "nonce": account.nonce,
+                "daily_spent_minor": account.daily_spent_minor,
+            }
+        return states
 
     def run_all(self) -> SimulationRunResult:
         """Execute full simulation until all external requests settle or max_slots reached."""

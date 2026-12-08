@@ -7,23 +7,25 @@ from collections import deque
 from dataclasses import asdict, replace
 import json
 import logging
+import secrets
 import threading
 import time
 import uuid
 from typing import Any, Deque, Dict, List, Optional, Set
 import numpy as np
 
+from trustchain.config.settings import MAX_MANUAL_ACCOUNTS
 from trustchain.config import BankConfig, V2Config
-from trustchain.bank import ExogenousDemandGenerator, V2Transaction
+from trustchain.bank import CheckFailureReason, ExogenousDemandGenerator, ExogenousRequest, V2Transaction
 from trustchain.bank.models import TxStatus
 from trustchain.ml import OfflineTrustScorer
 from trustchain.simulation import LiveSlotBundle, SlotSimulatorV2
 from trustchain.trust import SelectionMode
+from trustchain.trust.proposer import compute_proposer_weights
 from trustchain.validators import (
     PublicValidatorTable,
     ValidatorWorldRegistry,
     apply_scenario_overrides,
-    load_public_validators,
     load_world_registry,
 )
 
@@ -55,6 +57,7 @@ def _tx_to_public_dict(tx: V2Transaction, money_scale: int) -> Dict[str, Any]:
         "nonce": tx.nonce,
         "weight": tx.weight,
         "arrival_ms": round(tx.arrival_ms, 2),
+        "admitted_slot": tx.admitted_slot,
         "materialized_day": tx.materialized_day,
         "status": tx.status.value,
         "attempt_count": tx.attempt_count,
@@ -71,7 +74,8 @@ def _tx_to_public_dict(tx: V2Transaction, money_scale: int) -> Dict[str, Any]:
 class SimulationSessionManager:
     """Manages one genuine paired V2 simulation session at a time."""
 
-    def __init__(self, n_requests: int = 40_000):
+    def __init__(self, n_requests: int = 40_000, *, adaptive_payments: bool = False, assets=None, lab_mode=None):
+        self.adaptive_payments = adaptive_payments
         self.config = V2Config()
         self.bank_config = BankConfig()
         self.n_requests = int(n_requests)
@@ -79,13 +83,21 @@ class SimulationSessionManager:
         self._lock = threading.RLock()
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._clients: Set[Any] = set()
+        self._pending_updates: Deque[tuple] = deque(maxlen=4)
+        self._delivery_scheduled = False
+        self._owner_token: Optional[str] = None
+        self._owner_touched = time.monotonic()
+        self._activity_touched = self._owner_touched
 
         # Load immutable base assets once
-        self._base_registry: ValidatorWorldRegistry = load_world_registry(config=self.config)
-        self._public_table: PublicValidatorTable = load_public_validators(config=self.config)
         self.scorer: Optional[OfflineTrustScorer] = None
         self.model_error: Optional[str] = None
-        self._load_scorer()
+        if assets is None:
+            self._base_registry = load_world_registry(config=self.config)
+            self._load_scorer()
+        else:
+            self._base_registry, self.scorer, self.model_error = assets
+        self._public_table = self._base_registry.to_public()
 
         # Session state
         self.session_id: str = str(uuid.uuid4())
@@ -110,8 +122,11 @@ class SimulationSessionManager:
         self._worker_thread: Optional[threading.Thread] = None
         self._stop_event = threading.Event()
         self._pause_event = threading.Event()  # set => running; cleared => paused
-        self._step_lock = threading.Lock()
 
+        self.lab_mode: Optional[str] = lab_mode
+        self._payments: dict[int, ExogenousRequest] = {}
+        self._payment_keys: dict[str, int] = {}
+        self._run_target: Optional[tuple[str, int]] = None
         self._init_engines()
 
     def _load_scorer(self) -> None:
@@ -130,19 +145,83 @@ class SimulationSessionManager:
     def set_event_loop(self, loop: asyncio.AbstractEventLoop) -> None:
         self._loop = loop
 
-    def register_ws(self, ws: Any) -> None:
+    def authorize(self, token: str, *, touch: bool = True) -> bool:
         with self._lock:
-            self._clients.add(ws)
+            valid = (
+                self._owner_token is not None
+                and time.monotonic() - self._owner_touched < 900
+                and secrets.compare_digest(self._owner_token.encode(), token.encode())
+            )
+            if valid and touch:
+                self._owner_touched = self._activity_touched = time.monotonic()
+            return valid
 
-    def unregister_ws(self, ws: Any) -> None:
+    def idle_for(self) -> float:
+        return time.monotonic() - self._activity_touched
+
+    def touch_activity(self) -> None:
+        self._activity_touched = time.monotonic()
+
+    def has_customer_account(self, account_id: int) -> bool:
+        return False
+
+    def claim(self, token: str, *, preserve_session: bool = False) -> Optional[str]:
         with self._lock:
-            self._clients.discard(ws)
+            if self.authorize(token):
+                return self._owner_token
+            if self._owner_token is not None:
+                if time.monotonic() - self._owner_touched < 900:
+                    return None
+                self._clients.clear()
+                self._pending_updates.clear()
+                if not preserve_session:
+                    self.lab_mode = None
+                    self.reset(scenario="baseline", seed=2026)
+            self._owner_token = secrets.token_urlsafe(32)
+            self._owner_touched = self._activity_touched = time.monotonic()
+            return self._owner_token
+
+    def dispose(self) -> None:
+        with self._lock:
+            self._stop_worker()
+            self._owner_token = None
+            self._clients.clear()
+            self._pending_updates.clear()
+            self._trad_sim = self._tc_sim = None
+            self._active_reg = None
+            self._slot_history.clear()
+            self._latest_bundle_payload = None
+            self._validator_trust_history.clear()
+            self._latest_window_metrics.clear()
+            self._payments.clear()
+            self._payment_keys.clear()
+            self._payment_trust.clear()
+
+    def revoke_admin(self, token: str) -> None:
+        with self._lock:
+            if self.authorize(token, touch=False):
+                self._owner_token = None
+                self._clients.clear()
+                self._pending_updates.clear()
+
+    def register_ws(self, queue: asyncio.Queue, token: str) -> Optional[Dict[str, Any]]:
+        with self._lock:
+            if not self.authorize(token) or len(self._clients) >= 4:
+                return None
+            self._clients.add(queue)
+            return self.get_snapshot()
+
+    def unregister_ws(self, queue: asyncio.Queue) -> None:
+        with self._lock:
+            self._clients.discard(queue)
 
     def _broadcast(self, event_type: str, payload: Dict[str, Any], session_id: str) -> None:
         with self._lock:
             if session_id != self.session_id:
                 return
             self.seq += 1
+            if not self._clients or self._loop is None or self._loop.is_closed():
+                return
             msg = {
                 "type": event_type,
                 "schema_version": self.config.schema_version,
@@ -150,27 +229,22 @@ class SimulationSessionManager:
                 "seq": self.seq,
                 **payload,
             }
-            clients = list(self._clients)
-            loop = self._loop
+            raw = json.dumps(msg, allow_nan=False)
+            self._pending_updates.append((tuple(self._clients), raw))
+            if not self._delivery_scheduled:
+                self._delivery_scheduled = True
+                self._loop.call_soon_threadsafe(self._deliver_updates)
 
-        if not clients or loop is None or loop.is_closed():
-            return
-
-        raw = json.dumps(msg)
-
-        async def _send_all() -> None:
-            stale = []
-            for client in clients:
-                try:
-                    await client.send_text(raw)
-                except Exception:
-                    stale.append(client)
-            if stale:
-                with self._lock:
-                    for c in stale:
-                        self._clients.discard(c)
-
-        asyncio.run_coroutine_threadsafe(_send_all(), loop)
+    def _deliver_updates(self) -> None:
+        with self._lock:
+            pending = tuple(self._pending_updates)
+            self._pending_updates.clear()
+            self._delivery_scheduled = False
+        for clients, raw in pending:
+            for queue in clients:
+                if queue.full():
+                    queue.get_nowait()
+                queue.put_nowait(raw)
 
     def _init_engines(self) -> None:
         self.reload_scorer_if_missing()
@@ -202,6 +276,8 @@ class SimulationSessionManager:
             config=active_cfg,
             bank_config=self.bank_config,
             capture_live_detail=True,
+            interactive=self.lab_mode is not None,
+            retain_research_history=False,
         )
         tc_mode = "offline_ml" if self.scorer is not None else "no_ml"
         self._tc_sim = SlotSimulatorV2(
@@ -216,30 +292,40 @@ class SimulationSessionManager:
             config=active_cfg,
             bank_config=self.bank_config,
             capture_live_detail=True,
+            interactive=self.lab_mode is not None,
+            retain_research_history=False,
         )
+        if self.adaptive_payments and self.lab_mode is not None and self.scorer is not None:
+            self._tc_sim.enable_payment_adaptive()
         self._slot_history.clear()
         self._latest_bundle_payload = None
         self._validator_trust_history = {i: [] for i in range(pub.n_validators)}
         self._latest_window_metrics = {}
-        self._recorded_window_count = 0
+        self._previous_trust = self._tc_sim.trust_engine.current_snapshot()
+        self._payments.clear()
+        self._manual_accounts: list[int] = []
+        self._manual_account_keys: dict[str, int] = {}
+        self._payment_keys.clear()
+        self._run_target = None
+        self._prepared_at_slot: Optional[int] = None
+        self._payment_trust: dict[int, dict[str, Any]] = {}
+        self._adaptive_history_ids = deque(maxlen=12)
         self.error_message = None if self.scorer is not None else self.model_error
 
     def _stop_worker(self) -> None:
-        self._stop_event.set()
-        self._pause_event.set()
-        t = self._worker_thread
-        if t is not None and t.is_alive() and t is not threading.current_thread():
-            t.join(timeout=2.5)
-        self._worker_thread = None
+        with self._lock:
+            stop = self._stop_event
+            stop.set()
+            self._pause_event.set()
+            self._worker_thread = None
+            self._stop_event = threading.Event()
+            self._pause_event = threading.Event()
 
     def _format_side_bundle(self, bundle: LiveSlotBundle, sim: SlotSimulatorV2) -> Dict[str, Any]:
         sr = bundle.slot_record
         snap = bundle.trust_snapshot
         sel = bundle.selection
-        s_count = len(sim.slot_records)
-        bad_slots = sum(1 for r in sim.slot_records if r.proposer_status in ("missed_offline", "empty_always_no"))
-        total_tx = sum(r.block_tx_count for r in sim.slot_records)
-        total_inv = sum(r.block_invalid_count for r in sim.slot_records)
+        s_count, bad_slots, total_tx, total_inv = sim.slot_totals
 
         # Public-only proposer & summary metrics (zero hidden labels)
         return {
@@ -252,7 +338,7 @@ class SimulationSessionManager:
             "proposer_raw_stake": round(sr.proposer_raw_stake, 2),
             "proposer_effective_trust": round(sr.proposer_effective_trust, 4),
             "proposer_weight": round(sr.proposer_weight, 2),
-            "proposer_probability": round(sr.proposer_prob, 6),
+            "proposer_probability": 1.0 if sim.selection_mode == "argmax" else round(sr.proposer_prob, 6),
             "proposer_status": sr.proposer_status,
             "is_warmup": sr.is_warmup,
             "trust_version": sr.trust_version,
@@ -281,16 +367,13 @@ class SimulationSessionManager:
         }
 
     def _record_closed_window_public_history(self, sim: SlotSimulatorV2) -> None:
-        if sim.policy != "trustchain":
-            return
         completed = sim.observer.completed_windows
-        while self._recorded_window_count < len(completed):
-            rec = completed[self._recorded_window_count]
-            self._recorded_window_count += 1
+        side = sim.policy
+        for rec in completed:
             df = rec.df.sort_values("validator_id")
             snap = sim.trust_engine.current_snapshot()
             w_idx = rec.window_idx
-            self._latest_window_metrics = {
+            self._latest_window_metrics[side] = {
                 "window": w_idx,
                 "uptime": df["uptime"].to_numpy(),
                 "latency_rel_mean": df["latency_rel_mean"].to_numpy(),
@@ -304,28 +387,129 @@ class SimulationSessionManager:
                 "peer_bias_max": rec.peer_bias_max,
                 "hist_bias_max": rec.hist_bias_max,
             }
+            if side == "traditional":
+                continue
+            previous = self._previous_trust
+            weights, probabilities = self._selection_numbers(sim, snap)
+            prior_weights, prior_probabilities = self._selection_numbers(sim, previous)
+            inference = snap.trust_version > previous.trust_version
+            learned = inference and sim.scorer_mode == "offline_ml"
+            base = 1.0 - sim.config.warmup_prior_p_bad if not previous.trust_version else previous.smoothed_trust
+            engine = sim.trust_engine
+            alpha = engine.alpha if engine.use_recency else 1.0
+            initialization = base - previous.effective_trust
+            convergence = alpha * (previous.raw_trust - base)
+            prediction = alpha * (snap.raw_trust - previous.raw_trust)
+            residual = snap.effective_trust - previous.effective_trust - initialization - convergence - prediction
+            self._previous_trust = snap
             for i in range(sim.public_table.n_validators):
                 self._validator_trust_history[i].append(
                     {
                         "window": w_idx,
-                        "p_bad": round(float(snap.p_bad[i]), 4),
-                        "effective_trust": round(float(snap.effective_trust[i]), 4),
+                        "trust_version": snap.trust_version,
+                        "applied_from_slot": sim._slot_idx,
+                        "previous_effective_trust": float(previous.effective_trust[i]),
+                        "previous_p_bad": float(previous.p_bad[i]),
+                        "previous_raw_trust": float(previous.raw_trust[i]),
+                        "raw_trust": float(snap.raw_trust[i]),
+                        "previous_smoothed_trust": float(previous.smoothed_trust[i]),
+                        "smoothed_trust": float(snap.smoothed_trust[i]),
+                        "inference": "model" if learned else "heuristic" if inference else "none",
+                        "initialization_delta": float(initialization[i]) if inference else None,
+                        "smoothing_delta": float(convergence[i]) if inference else None,
+                        "prediction_delta": float(prediction[i]) if inference else None,
+                        "floor_or_pinning_delta": float(residual[i]) if inference else None,
+                        "previous_proposer_weight": float(prior_weights[i]),
+                        "previous_selection_probability": float(prior_probabilities[i]),
+                        "proposer_weight": float(weights[i]),
+                        "selection_probability": float(probabilities[i]),
+                        "p_bad": float(snap.p_bad[i]),
+                        "effective_trust": float(snap.effective_trust[i]),
                         "is_prior": bool(snap.is_prior[i]),
                         "uptime": round(float(df["uptime"].iloc[i]), 4),
                         "bias_score_max": round(float(df["bias_score_max"].iloc[i]), 3),
                     }
                 )
+                if len(self._validator_trust_history[i]) > 60:
+                    self._validator_trust_history[i].pop(0)
+        completed.clear()
+
+    @staticmethod
+    def _adaptive_validator_state(sim, validator_id):
+        if sim.payment_adaptive is None or sim.payment_adaptive.status is None:
+            return None
+        modes, observations = sim.payment_adaptive.status
+        return {"source": str(modes[validator_id]), "on_time_attempts": int(observations[validator_id])}
+
+    def _record_adaptive_history(self, event, payment_id):
+        sim = self._tc_sim
+        snap = sim.live_trust_snapshot()
+        previous = self._previous_trust
+        weights, probabilities = self._selection_numbers(sim, snap)
+        prior_weights, prior_probabilities = self._selection_numbers(sim, previous)
+        dropped = self._adaptive_history_ids[0] if len(self._adaptive_history_ids) == self._adaptive_history_ids.maxlen else None
+        self._adaptive_history_ids.append(payment_id)
+        for i, history in self._validator_trust_history.items():
+            if dropped is not None:
+                history[:] = [item for item in history if item.get("payment_id") != dropped]
+            evidence = self._adaptive_validator_state(sim, i)
+            history.append({
+                "window": snap.completed_obs_window,
+                "window_end_attempt": event["window_end_attempt"],
+                "payment_id": payment_id,
+                "trust_version": snap.trust_version,
+                "applied_from_slot": event["applied_from_slot"],
+                "previous_effective_trust": float(previous.effective_trust[i]),
+                "previous_p_bad": float(previous.p_bad[i]),
+                "previous_raw_trust": float(previous.raw_trust[i]),
+                "raw_trust": float(snap.raw_trust[i]),
+                "previous_smoothed_trust": float(previous.smoothed_trust[i]),
+                "smoothed_trust": float(snap.smoothed_trust[i]),
+                "inference": "model" if evidence["source"] == "model" else "none",
+                "payment_inference": evidence,
+                "initialization_delta": None,
+                "smoothing_delta": None,
+                "prediction_delta": None,
+                "floor_or_pinning_delta": None,
+                "previous_proposer_weight": float(prior_weights[i]),
+                "previous_selection_probability": float(prior_probabilities[i]),
+                "proposer_weight": float(weights[i]),
+                "selection_probability": float(probabilities[i]),
+                "p_bad": float(snap.p_bad[i]),
+                "effective_trust": float(snap.effective_trust[i]),
+                "is_prior": bool(snap.is_prior[i]),
+                "uptime": None,
+                "bias_score_max": None,
+            })
+            if len(history) > 60:
+                history.pop(0)
+        self._previous_trust = snap
 
     def _execute_one_paired_slot(self, capture_detail: bool = True) -> Optional[Dict[str, Any]]:
-        with self._step_lock:
+        with self._lock:
             if self._trad_sim is None or self._tc_sim is None:
                 return None
             if self._trad_sim.is_finished() and self._tc_sim.is_finished():
                 return None
 
-            trad_b = self._trad_sim.step_slot(capture_detail=capture_detail)
-            tc_b = self._tc_sim.step_slot(capture_detail=capture_detail)
+            advancing = self._run_target is not None and self._run_target[0] in {"prepare", "trust"}
+            automatic = self.lab_mode == "continuous" or advancing
+            trad_b = self._trad_sim.step_slot(capture_detail=capture_detail, automatic=automatic)
+            tc_b = self._tc_sim.step_slot(capture_detail=capture_detail, automatic=automatic)
+            self._record_closed_window_public_history(self._trad_sim)
             self._record_closed_window_public_history(self._tc_sim)
+            for payment_id, versions in self._payment_trust.items():
+                if "resolved" not in versions and all(
+                    self._payment_resolved(sim, payment_id) for sim in (self._trad_sim, self._tc_sim)
+                ):
+                    if self.lab_mode == "individual":
+                        event = self._tc_sim.apply_payment_trust(payment_id)
+                        if event is not None:
+                            versions["inference"] = event
+                            if "trust_version" in event:
+                                self._record_adaptive_history(event, payment_id)
+                    versions["resolved"] = self._tc_sim.trust_engine.trust_version
+                    versions["attempts_at_resolution"] = self._tc_sim._total_attempts
 
             if not capture_detail:
                 slot_num = max(self._trad_sim._slot_idx, self._tc_sim._slot_idx) - 1
@@ -341,12 +525,15 @@ class SimulationSessionManager:
             if trad_b is None and tc_b is None:
                 return None
 
+            previous = self._latest_bundle_payload or {}
             payload = {
+                "traditional_finished": self._trad_sim.is_finished(),
+                "trustchain_finished": self._tc_sim.is_finished(),
                 "slot_idx": (tc_b or trad_b).slot_record.slot_idx,
                 "simulated_time_ms": (tc_b or trad_b).slot_record.slot_start_ms,
                 "is_warmup": self._tc_sim.trust_engine.current_snapshot().is_warmup,
-                "traditional": self._format_side_bundle(trad_b, self._trad_sim) if trad_b else None,
-                "trustchain": self._format_side_bundle(tc_b, self._tc_sim) if tc_b else None,
+                "traditional": self._format_side_bundle(trad_b, self._trad_sim) if trad_b else previous.get("traditional"),
+                "trustchain": self._format_side_bundle(tc_b, self._tc_sim) if tc_b else previous.get("trustchain"),
             }
             self._latest_bundle_payload = payload
             self._slot_history.append(
@@ -366,83 +553,61 @@ class SimulationSessionManager:
             )
             return payload
 
-    def _worker_loop(self, my_session_id: str) -> None:
+    def _worker_loop(self, my_session_id: str, stop: threading.Event, running: threading.Event) -> None:
         try:
-            # Phase 1: Genuine accelerated warm-up through windows 0..11
-            while not self._stop_event.is_set():
-                self._pause_event.wait()
-                if self._stop_event.is_set():
-                    break
+            while not stop.is_set():
+                running.wait()
+                began = time.perf_counter()
                 with self._lock:
-                    if my_session_id != self.session_id or self._tc_sim is None:
+                    if stop.is_set() or my_session_id != self.session_id:
                         return
-                    is_wu = self._tc_sim.trust_engine.current_snapshot().is_warmup
-
-                if not is_wu:
-                    break
-
-                with self._lock:
-                    self.status = "warmup"
-                # Run warm-up slot genuinely without generating heavy per-tx visualization payloads every slot
-                prog = self._execute_one_paired_slot(capture_detail=False)
-                if prog is None:
-                    break
-                if prog["slot_idx"] % 5 == 0 or not prog["is_warmup"]:
-                    self._broadcast("warmup_progress", prog, my_session_id)
-
-            if self._stop_event.is_set():
-                return
-
-            # Transition cleanly into post-warmup paired execution
-            with self._lock:
-                if my_session_id != self.session_id:
-                    return
-                self.status = "running"
-
-            while not self._stop_event.is_set():
-                self._pause_event.wait()
-                if self._stop_event.is_set():
-                    break
-
-                t_slot_start = time.perf_counter()
-                payload = self._execute_one_paired_slot(capture_detail=True)
-                if payload is None:
-                    with self._lock:
-                        if my_session_id == self.session_id:
-                            self.status = "completed"
-                    self._broadcast(
-                        "simulation_completed",
-                        {"slot_idx": self._tc_sim._slot_idx if self._tc_sim else 0},
-                        my_session_id,
-                    )
-                    return
-
-                self._broadcast("slot_completed", payload, my_session_id)
-
-                # Presentation pacing (never alters simulation timestamps or RNG)
-                with self._lock:
-                    spd = max(0.25, self.speed)
-                target_delay = 0.85 / spd
-                elapsed = time.perf_counter() - t_slot_start
-                remain = target_delay - elapsed
-                if remain > 0:
-                    # Wait interruptibly so pause/reset responds immediately
-                    self._stop_event.wait(timeout=remain)
-
+                    if not running.is_set():
+                        continue
+                    auto_idle = self.lab_mode == "individual" or self._tc_sim._arrived_count >= self._tc_sim.total_requests
+                    if self.lab_mode is not None and auto_idle and self._run_target is None and all(
+                        sim.mempool.size() == 0 and not sim._manual_queue for sim in (self._trad_sim, self._tc_sim)
+                    ):
+                        self.pause()
+                        continue
+                    warmup = self._tc_sim.trust_engine.current_snapshot().is_warmup
+                    self.status = "warmup" if warmup else "running"
+                    # Sample real renderer frames during warm-up without capturing every fast slot.
+                    capture_detail = not warmup or self._current_slot() % 5 == 0
+                    payload = self._execute_one_paired_slot(capture_detail=capture_detail)
+                    if payload is None:
+                        self.status = "completed"
+                        self._broadcast("simulation_completed", {"slot_idx": self._current_slot()}, my_session_id)
+                        return
+                    if capture_detail:
+                        self._broadcast("slot_completed", payload, my_session_id)
+                    elif not payload["is_warmup"]:
+                        self._broadcast("warmup_progress", payload, my_session_id)
+                    fast = self._run_target is not None
+                    if fast and self._lab_target_reached():
+                        kind, initial_version = self._run_target
+                        if kind == "prepare":
+                            if self._tc_sim.trust_engine.trust_version > initial_version:
+                                self._prepared_at_slot = self._current_slot()
+                            else:
+                                self.error_message = "Scheduled traffic ended before the first learned trust update."
+                        self.pause()
+                    delay = 0 if warmup or fast else 0.85 / self.speed
+                stop.wait(max(0, delay - (time.perf_counter() - began)))
         except Exception as exc:
             with self._lock:
-                if my_session_id == self.session_id:
+                if not stop.is_set() and my_session_id == self.session_id:
                     self.status = "error"
-                    self.error_message = str(exc)
-            self._broadcast("error", {"message": str(exc)}, my_session_id)
+                    self.error_message = "Simulation failed."
+                    logger.error("Simulation failed (%s).", type(exc).__name__)
+                    self._broadcast("error", {"message": self.error_message}, my_session_id)
 
     def start(self, scenario: Optional[str] = None, seed: Optional[int] = None) -> Dict[str, Any]:
         with self._lock:
+            if scenario is not None and scenario not in VALID_SCENARIO_IDS:
+                raise ValueError(f"Unknown scenario: {scenario}")
             if scenario is not None or seed is not None:
                 self._stop_worker()
                 if scenario is not None:
-                    if scenario not in VALID_SCENARIO_IDS:
-                        raise ValueError(f"Unknown scenario: {scenario}")
                     self.scenario = scenario
                 if seed is not None:
                     self.seed = int(seed)
@@ -450,6 +615,8 @@ class SimulationSessionManager:
                 self.seq = 0
                 self._init_engines()
             elif self.status == "completed":
+                if self.lab_mode is not None:
+                    return self.control_state("This lab has reached its slot limit.")
                 self._stop_worker()
                 self.session_id = str(uuid.uuid4())
                 self.seq = 0
@@ -458,6 +625,7 @@ class SimulationSessionManager:
             if self._worker_thread is not None and self._worker_thread.is_alive():
                 self._pause_event.set()
                 self.status = "warmup" if (self._tc_sim and self._tc_sim.trust_engine.current_snapshot().is_warmup) else "running"
+                self._broadcast("simulation_resumed", {"slot_idx": self._current_slot()}, self.session_id)
                 return self.control_state("Simulation resumed")
 
             self.status = "starting"
@@ -465,7 +633,7 @@ class SimulationSessionManager:
             self._pause_event.set()
             my_id = self.session_id
             self._broadcast("session_initialized", {"scenario": self.scenario, "seed": self.seed}, my_id)
-            t = threading.Thread(target=self._worker_loop, args=(my_id,), daemon=True, name="trustchain-sim-worker")
+            t = threading.Thread(target=self._worker_loop, args=(my_id, self._stop_event, self._pause_event), daemon=True, name="trustchain-sim-worker")
             self._worker_thread = t
             t.start()
             return self.control_state("Simulation started")
@@ -473,6 +641,7 @@ class SimulationSessionManager:
     def pause(self) -> Dict[str, Any]:
         with self._lock:
             self._pause_event.clear()
+            self._run_target = None
             if self.status in ("running", "warmup", "starting"):
                 self.status = "paused"
             my_id = self.session_id
@@ -492,26 +661,25 @@ class SimulationSessionManager:
     def step_forward(self) -> Dict[str, Any]:
         with self._lock:
             self._pause_event.clear()
+            self._run_target = None
             self.status = "stepping"
             my_id = self.session_id
 
-        payload = self._execute_one_paired_slot(capture_detail=True)
-        with self._lock:
+            payload = self._execute_one_paired_slot(capture_detail=True)
             if payload is None:
                 self.status = "completed"
                 self._broadcast("simulation_completed", {"slot_idx": self._current_slot()}, my_id)
                 return self.control_state("Simulation already completed")
             self.status = "paused"
-
-        self._broadcast("slot_completed", payload, my_id)
-        return self.control_state(f"Stepped slot {payload['slot_idx']}")
+            self._broadcast("slot_completed", payload, my_id)
+            return self.control_state(f"Stepped slot {payload['slot_idx']}")
 
     def reset(self, scenario: Optional[str] = None, seed: Optional[int] = None) -> Dict[str, Any]:
         with self._lock:
+            if scenario is not None and scenario not in VALID_SCENARIO_IDS:
+                raise ValueError(f"Unknown scenario: {scenario}")
             self._stop_worker()
             if scenario is not None:
-                if scenario not in VALID_SCENARIO_IDS:
-                    raise ValueError(f"Unknown scenario: {scenario}")
                 self.scenario = scenario
             if seed is not None:
                 self.seed = int(seed)
@@ -532,7 +700,7 @@ class SimulationSessionManager:
         return self.reset(scenario=scenario, seed=seed)
 
     def _current_slot(self) -> int:
-        return self._tc_sim._slot_idx if self._tc_sim is not None else 0
+        return max((sim._slot_idx for sim in (self._trad_sim, self._tc_sim) if sim is not None), default=0)
 
     def control_state(self, message: str = "") -> Dict[str, Any]:
         return {
@@ -558,13 +726,308 @@ class SimulationSessionManager:
                 "error_message": self.error_message,
                 "model_available": self.scorer is not None,
                 "latest_slot": self._latest_bundle_payload,
+                "lab_mode": self.lab_mode,
                 "slot_history": list(self._slot_history),
                 "warmup_progress": {
                     "attempts": self._tc_sim._total_attempts if self._tc_sim else 0,
                     "target": self.config.warmup_windows * self.config.window_size,
                     "is_warmup": self._tc_sim.trust_engine.current_snapshot().is_warmup if self._tc_sim else True,
+                    "trad_committed": self._trad_sim.ledger.committed_count if self._trad_sim else 0,
+                    "tc_committed": self._tc_sim.ledger.committed_count if self._tc_sim else 0,
                 },
             }
+
+    def set_lab_mode(self, mode: str) -> Dict[str, Any]:
+        with self._lock:
+            if self.lab_mode is None:
+                self.lab_mode = mode
+                self.reset()
+            else:
+                if self.lab_mode != mode:
+                    if any(
+                        (payment.sender in self._manual_accounts or payment.receiver in self._manual_accounts)
+                        and "resolved" not in self._payment_trust[payment_id]
+                        for payment_id, payment in self._payments.items()
+                    ):
+                        raise ValueError("Resolve the pending manual-account payment before switching modes.")
+                    self.pause()
+                    if mode == "continuous":
+                        self._tc_sim.use_canonical_trust()
+                        self._previous_trust = self._tc_sim.live_trust_snapshot()
+                self.lab_mode = mode
+            return self.get_lab_state()
+
+    def end_lab(self, session_id: str) -> Dict[str, Any]:
+        with self._lock:
+            if self.lab_mode is None or session_id != self.session_id:
+                raise ValueError("The payment lab session changed.")
+            self.lab_mode = None
+            self.reset()
+            return self.get_lab_state()
+
+    def create_manual_account(self, session_id: str, key: str) -> int:
+        with self._lock:
+            if self.lab_mode != "individual" or session_id != self.session_id:
+                raise ValueError("Start Individual Mode before creating a manual account.")
+            if key in self._manual_account_keys:
+                return self._manual_account_keys[key]
+            if len(self._manual_accounts) >= MAX_MANUAL_ACCOUNTS:
+                raise ValueError("This session has reached its manual-account limit.")
+            if self.status in {"starting", "warmup", "running"}:
+                raise ValueError("Pause the session before creating an account.")
+            account_id = self.bank_config.n_companies + len(self._manual_accounts)
+            for sim in (self._trad_sim, self._tc_sim):
+                if sim.observer.c <= account_id:
+                    sim.observer.reserve_account_columns(self.config.n_companies + MAX_MANUAL_ACCOUNTS)
+            for sim in (self._trad_sim, self._tc_sim):
+                sim.ledger.add_manual_account(account_id)
+            self._manual_accounts.append(account_id)
+            self._manual_account_keys[key] = account_id
+            return account_id
+
+    def submit_payment(self, session_id: str, key: str, sender: int, receiver: int, amount: int) -> int:
+        with self._lock:
+            if self.lab_mode is None or session_id != self.session_id:
+                raise ValueError("Payment belongs to a different session.")
+            existing = self._payment_keys.get(key)
+            if existing is not None:
+                request = self._payments[existing]
+                if (request.sender, request.receiver, request.intended_amount_minor) != (sender, receiver, amount):
+                    raise ValueError("This submission key already belongs to a different payment.")
+                return existing
+            if sender not in self._trad_sim.ledger.accounts or receiver not in self._trad_sim.ledger.accounts:
+                raise ValueError("Select accounts in the current session.")
+            if self.lab_mode != "individual" and (sender in self._manual_accounts or receiver in self._manual_accounts):
+                raise ValueError("Manual-only accounts can send and receive in Individual Mode.")
+            if sender == receiver:
+                raise ValueError("Sender and receiver must differ.")
+            if self.lab_mode == "individual" and any(
+                not self._payment_resolved(sim, pending)
+                for pending in self._payments
+                for sim in (self._trad_sim, self._tc_sim)
+            ):
+                raise ValueError("Resolve the pending individual payment first.")
+            if self._run_target is not None and self._run_target[0] in {"prepare", "trust"}:
+                raise ValueError("Wait for the network advancement to finish before submitting a payment.")
+            if len(self._payments) >= self.payment_limit:
+                raise ValueError("This session has reached its 96-payment limit.")
+            slot = self._current_slot()
+            if self._tc_sim.max_slots is not None and slot + self.config.max_tx_age_slots + 1 >= self._tc_sim.max_slots:
+                raise ValueError("This session is too close to its slot limit to admit a payment.")
+            payment_id = self.next_payment_id()
+            request = ExogenousRequest(
+                req_id=payment_id, arrival_ms=slot * self.config.slot_duration_ms,
+                request_day=0, sender=sender, receiver=receiver, intended_amount_minor=amount,
+                fee_minor=self.bank_config.transfer_fee_minor, weight=self.bank_config.base_weight,
+                fault_kind=CheckFailureReason.NONE,
+            )
+            self._trad_sim.queue_payment(request)
+            self._tc_sim.queue_payment(request)
+            self._payments[payment_id] = request
+            self._payment_keys[key] = payment_id
+            self._payment_trust[payment_id] = {
+                "admitted": self._tc_sim.trust_engine.trust_version,
+                "attempts_at_admission": self._tc_sim._total_attempts,
+            }
+            return payment_id
+
+    payment_limit = 96
+
+    def next_payment_id(self):
+        return self.n_requests + len(self._payments)
+
+    def payment_known(self, key):
+        return key in self._payment_keys
+
+    def payment_submission_id(self, key):
+        return self._payment_keys.get(key)
+
+    def payment_pending(self, payment_id):
+        return payment_id in self._payments and not all(
+            self._payment_resolved(sim, payment_id) for sim in (self._trad_sim, self._tc_sim)
+        )
+
+    def customer_payment_receipt(self, payment_id):
+        return self.get_payment(payment_id, self.session_id)
+
+    @staticmethod
+    def _payment_resolved(sim, payment_id: int) -> bool:
+        tx = sim.all_txs.get(payment_id)
+        return tx is not None and tx.status in {
+            TxStatus.COMMITTED, TxStatus.ACCEPTED, TxStatus.REJECTED, TxStatus.EXPIRED
+        }
+
+    def _lab_target_reached(self) -> bool:
+        kind, value = self._run_target
+        if kind in {"prepare", "trust"}:
+            return (self._tc_sim.trust_engine.trust_version > value
+                    or all(sim._arrived_count >= sim.total_requests and not sim.mempool.size()
+                           and not sim._manual_queue for sim in (self._trad_sim, self._tc_sim)))
+        return all(self._payment_resolved(sim, value) for sim in (self._trad_sim, self._tc_sim))
+
+    def run_lab(self, session_id: str, target: str, payment_id: Optional[int]) -> Dict[str, Any]:
+        with self._lock:
+            if self.lab_mode is None or session_id != self.session_id:
+                raise ValueError("The payment lab session changed.")
+            if self._tc_sim.is_finished():
+                raise ValueError("This lab has reached its slot limit.")
+            value = payment_id
+            if self._run_target is not None:
+                kind, current_value = self._run_target
+                if kind == target and (kind != "payment" or current_value == payment_id):
+                    return self.get_lab_state()
+                raise ValueError("Another lab run is in progress.")
+            if target == "prepare":
+                if self.lab_mode != "individual":
+                    raise ValueError("Learned trust preparation runs in Individual Mode.")
+                if any("resolved" not in version for version in self._payment_trust.values()):
+                    raise ValueError("Resolve the pending individual payment before preparing learned trust.")
+                if self.scorer is None:
+                    raise ValueError("The trained model is required to prepare a learned trust state.")
+                if self._tc_sim.trust_engine.trust_version:
+                    return self.get_lab_state()
+            if target in {"prepare", "trust"}:
+                if target == "trust" and self.lab_mode == "individual":
+                    if not self._tc_sim.trust_engine.trust_version:
+                        raise ValueError("Prepare Individual Mode or enable Continuous Mode to reach a trust update.")
+                    if any("resolved" not in version for version in self._payment_trust.values()):
+                        raise ValueError("Resolve the pending individual payment first.")
+                value = self._tc_sim.trust_engine.trust_version
+            if target == "payment" and value not in self._payments:
+                raise ValueError("Select a payment from this session.")
+            self._run_target = (target, value)
+            if self._lab_target_reached():
+                self._run_target = None
+                return self.get_lab_state()
+            self.start()
+            return self.get_lab_state()
+
+    def get_lab_state(self) -> Dict[str, Any]:
+        with self._lock:
+            attempts = self._tc_sim._total_attempts
+            version = self._tc_sim.trust_engine.trust_version
+            window = self.config.window_size
+            return {
+                "session_id": self.session_id, "mode": self.lab_mode, "status": self.status,
+                "manual_accounts": list(self._manual_accounts),
+                "inference_schedule": {
+                    "kind": "payment_adaptive" if self.lab_mode == "individual" and
+                        self._tc_sim.payment_adaptive is not None else "fixed_non_overlapping",
+                    "attempts_per_window": window,
+                    "ewma_alpha": self.config.trust_ewma_alpha,
+                    "effective_from": "next_slot",
+                    "scorer": self._tc_sim.scorer_mode,
+                    "minimum_validator_votes": self.config.min_votes_window,
+                },
+                "slot": self._current_slot(), "payment_ids": list(self._payments),
+                "scenario": self.scenario, "seed": self.seed,
+                "run_target": self._run_target[0] if self._run_target else None,
+                "pending_individual_payment": self.lab_mode == "individual" and any(
+                    "resolved" not in versions for versions in self._payment_trust.values()
+                ),
+                "prepared_at_slot": self._prepared_at_slot,
+                "automatic_admitted": self._tc_sim._arrived_count,
+                "scheduled_pending": {
+                    sim.policy: sim.mempool.size() - sum(
+                        sim.mempool.waiting_request(payment_id) is not None
+                        or (payment_id in sim.all_txs and sim.all_txs[payment_id].status == TxStatus.UNDECIDED)
+                        for payment_id in self._payments
+                    ) for sim in (self._trad_sim, self._tc_sim)
+                },
+                "error_message": self.error_message if self.status == "error" or
+                    (self.error_message and version == 0 and self._tc_sim._arrived_count >= self.n_requests) else None,
+                "trust_version": version, "attempts": attempts,
+                "attempts_to_next_update": window - attempts % window if version else
+                    max(0, self.config.warmup_windows * window - attempts),
+                "model_available": self._tc_sim.scorer is not None,
+                "transfer_fee_minor": self.bank_config.transfer_fee_minor,
+                "auto_remaining": self._tc_sim.total_requests - self._tc_sim._arrived_count,
+            }
+
+    def get_payment(self, payment_id: int, session_id: Optional[str] = None) -> Dict[str, Any]:
+        with self._lock:
+            if session_id is not None and session_id != self.session_id:
+                raise KeyError(payment_id)
+            req = self._payments[payment_id]
+            sides = {}
+            for sim in (self._trad_sim, self._tc_sim):
+                tx = sim.all_txs.get(payment_id)
+                row = _tx_to_public_dict(tx, self.bank_config.money_scale) if tx else None
+                sides[sim.policy] = {
+                    "transaction": row,
+                    "status": row["status"] if row else "waiting",
+                    "resolved": self._payment_resolved(sim, payment_id),
+                    "expiration_reason": (
+                        "attempt_limit" if tx.attempt_count >= sim.config.max_tx_attempts else "age_limit"
+                    ) if tx is not None and tx.status == TxStatus.EXPIRED else None,
+                    "current_accounts": sim.payment_accounts(req),
+                    "attempts": [x.summary for x in sim.payment_attempts[payment_id]],
+                    "inclusion_delay_ms": None if tx is None or tx.first_included_slot is None else
+                        tx.first_included_slot * sim.config.slot_duration_ms - req.arrival_ms,
+                    "finality_ms": None if tx is None or tx.commit_ms is None else tx.commit_ms - req.arrival_ms,
+                }
+            return {
+                "id": payment_id, "sender": req.sender, "receiver": req.receiver,
+                "amount_minor": req.intended_amount_minor, "fee_minor": req.fee_minor,
+                "arrival_ms": req.arrival_ms, "sides": sides,
+                "trust_version_at_admission": self._payment_trust[payment_id]["admitted"],
+                "trust_version_at_resolution": self._payment_trust[payment_id].get("resolved"),
+                "payment_inference": self._payment_trust[payment_id].get("inference"),
+                "network_attempts_since_admission": (
+                    self._payment_trust[payment_id].get("attempts_at_resolution", self._tc_sim._total_attempts)
+                    - self._payment_trust[payment_id]["attempts_at_admission"]
+                ),
+            }
+
+    def get_lab_account(self, session_id: str, account_id: int, before=None, *, include_history=True) -> Dict[str, Any]:
+        with self._lock:
+            if self.lab_mode is None or session_id != self.session_id:
+                raise KeyError(account_id)
+            balances = {}
+            for sim in (self._trad_sim, self._tc_sim):
+                current = sim.ledger.accounts[account_id]
+                balances[sim.policy] = {
+                    "balance_minor": current.balance_minor,
+                    "nonce": current.nonce,
+                    "daily_spent_minor": current.daily_spent_minor,
+                }
+            history = []
+            for payment_id, req in reversed(self._payments.items()) if include_history else ():
+                if before is not None and payment_id >= before:
+                    continue
+                if account_id not in (req.sender, req.receiver):
+                    continue
+                statuses = {}
+                for sim in (self._trad_sim, self._tc_sim):
+                    tx = sim.all_txs.get(payment_id)
+                    statuses[sim.policy] = tx.status.value if tx else "waiting"
+                history.append({
+                    "id": payment_id, "sender": req.sender, "receiver": req.receiver,
+                    "amount_minor": req.intended_amount_minor, "statuses": statuses,
+                })
+            return {"account_id": account_id, "balances": balances, "payments": history}
+
+    def get_payment_votes(self, payment_id: int, system: str, attempt: int, offset: int,
+                          session_id: Optional[str] = None) -> Dict[str, Any]:
+        with self._lock:
+            if session_id is not None and session_id != self.session_id:
+                raise KeyError(payment_id)
+            sim = self._tc_sim if system == "trustchain" else self._trad_sim
+            attempts = sim.payment_attempts[payment_id]
+            if attempt >= len(attempts):
+                raise KeyError(attempt)
+            return {"total": sim.public_table.n_validators,
+                    "items": attempts[attempt].validator_page(sim.public_table, offset, 50)}
+
+    def _selection_numbers(self, sim, snap):
+        slot = sim._slot_idx
+        window = slot * sim.config.txs_per_slot_equiv // sim.config.window_size
+        active = sim.public_table.join_window <= window
+        weights, probabilities = compute_proposer_weights(sim.public_table, snap.effective_trust, active, sim.policy)
+        if sim.selection_mode == "argmax":
+            probabilities.fill(0)
+            probabilities[np.argmax(weights)] = 1.0
+        return weights, probabilities
 
     def get_validators(
         self,
@@ -581,11 +1044,10 @@ class SimulationSessionManager:
             if sim is None:
                 return {"total": 0, "items": []}
             pub = sim.public_table
-            snap = sim.trust_engine.current_snapshot()
-            wm = self._latest_window_metrics
+            snap = sim.live_trust_snapshot()
+            wm = self._latest_window_metrics.get(system, {})
             eff = np.ones(pub.n_validators) if system == "traditional" else snap.effective_trust
-            weights = pub.stake * eff
-            probs = weights / float(np.sum(weights))
+            weights, probs = self._selection_numbers(sim, snap)
 
             rows = []
             q = search.strip().lower()
@@ -607,7 +1069,7 @@ class SimulationSessionManager:
                         "p_bad": round(float(snap.p_bad[i]), 4) if system == "trustchain" else None,
                         "effective_trust": round(float(eff[i]), 4),
                         "proposer_weight": round(float(weights[i]), 2),
-                        "selection_probability": round(float(probs[i]), 6),
+                        "selection_probability": float(probs[i]),
                         "is_prior": True if system == "traditional" else bool(snap.is_prior[i]),
                         "observed_uptime": round(float(wm["uptime"][i]), 4) if "uptime" in wm else None,
                         "observed_latency_rel": round(float(wm["latency_rel_mean"][i]), 3) if "latency_rel_mean" in wm else None,
@@ -627,6 +1089,8 @@ class SimulationSessionManager:
                 "total": total,
                 "page": page,
                 "page_size": page_size,
+                "observation_window": wm.get("window"),
+                "trust_version": snap.trust_version,
                 "items": rows[start : start + page_size],
             }
 
@@ -637,11 +1101,11 @@ class SimulationSessionManager:
                 raise KeyError(f"Validator {validator_id} not found")
             i = validator_id
             pub = sim.public_table
-            snap = sim.trust_engine.current_snapshot()
+            snap = sim.live_trust_snapshot()
             eff = 1.0 if system == "traditional" else float(snap.effective_trust[i])
-            weights = pub.stake * (np.ones(pub.n_validators) if system == "traditional" else snap.effective_trust)
-            prob = float(weights[i] / np.sum(weights))
-            wm = self._latest_window_metrics
+            weights, probs = self._selection_numbers(sim, snap)
+            prob = float(probs[i])
+            wm = self._latest_window_metrics.get(system, {})
             factors = {}
             for k in (
                 "uptime",
@@ -666,15 +1130,18 @@ class SimulationSessionManager:
                 "region": int(pub.region[i]),
                 "join_window": int(pub.join_window[i]),
                 "raw_stake": round(float(pub.stake[i]), 2),
-                "p_bad": round(float(snap.p_bad[i]), 4) if system == "trustchain" else None,
-                "raw_trust": round(float(snap.raw_trust[i]), 4) if system == "trustchain" else 1.0,
-                "smoothed_trust": round(float(snap.smoothed_trust[i]), 4) if system == "trustchain" else 1.0,
-                "effective_trust": round(eff, 4),
-                "proposer_weight": round(float(pub.stake[i] * eff), 2),
-                "selection_probability": round(prob, 6),
+                "p_bad": float(snap.p_bad[i]) if system == "trustchain" else None,
+                "raw_trust": float(snap.raw_trust[i]) if system == "trustchain" else 1.0,
+                "smoothed_trust": float(snap.smoothed_trust[i]) if system == "trustchain" else 1.0,
+                "effective_trust": eff,
+                "proposer_weight": float(weights[i]),
+                "selection_probability": prob,
                 "is_prior": True if system == "traditional" else bool(snap.is_prior[i]),
                 "latest_factors": factors,
-                "trust_history": self._validator_trust_history.get(validator_id, [])[-60:],
+                "observation_window": wm.get("window"),
+                "trust_version": snap.trust_version,
+                "payment_inference": self._adaptive_validator_state(sim, i),
+                "trust_history": self._validator_trust_history.get(validator_id, [])[-60:] if system == "trustchain" else [],
             }
 
     def get_transactions(

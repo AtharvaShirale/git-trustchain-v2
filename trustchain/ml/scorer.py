@@ -5,7 +5,7 @@ Enforces:
 - Primary target: Bad-240 operational unreliability (0 = reliable, 1 = unreliable).
 - 27 features: 9 current completed-window factors + 9 rolling-3 + 9 expanding mean.
 - Strictly offline training on 700 permitted training validator IDs using fresh V2 runs.
-- Grouped out-of-fold probability calibration by validator_id (never leaking across folds).
+- Grouped out-of-fold calibration comparison by validator_id, including identity.
 - Runtime inference loads saved Joblib artifact ONLY: no label file, no sealed sheet, no refit.
 """
 
@@ -53,6 +53,13 @@ class IncrementalHistoryTracker:
         self._ring: List[np.ndarray] = []
         self._cum_sum = np.zeros((self.n, self.k_features), dtype=np.float64)
         self._count = 0
+
+    def fork(self) -> IncrementalHistoryTracker:
+        fork = IncrementalHistoryTracker(self.n, self.config)
+        fork._ring = self._ring.copy()
+        fork._cum_sum[:] = self._cum_sum
+        fork._count = self._count
+        return fork
 
     def push_window(self, window_df: pd.DataFrame) -> np.ndarray:
         """Push one completed window (sorted by validator_id 0..N-1) and return (N, 27) matrix."""

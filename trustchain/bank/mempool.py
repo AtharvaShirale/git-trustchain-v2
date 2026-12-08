@@ -181,8 +181,8 @@ class Mempool:
             tmp_overlay = ledger.create_overlay()
             for rid in w_ids:
                 req = self._waiting_requests.pop(rid)
-                self._req_admitted_slot.pop(rid, None)
                 tx = self.preview_candidate(req, tmp_overlay, ledger)
+                self._req_admitted_slot.pop(rid, None)
                 tx.status = TxStatus.EXPIRED
                 self.expired_count += 1
                 expired.append(tx)

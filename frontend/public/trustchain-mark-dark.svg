@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" role="img" aria-label="TrustChain interlocked links">
+  <defs><mask id="interlock" maskUnits="userSpaceOnUse" x="0" y="0" width="48" height="48"><path fill="white" d="M0 0h48v48H0z"/><ellipse cx="23" cy="29" rx="5.8" ry="4.1" fill="black"/></mask></defs>
+  <g transform="rotate(-38 24 24)" fill="none" stroke-width="4.6">
+    <rect x="4.7" y="12.7" width="24" height="16.3" rx="7.2" stroke="#171C28"/>
+    <rect x="19.3" y="19" width="24" height="16.3" rx="7.2" stroke="#171C28" mask="url(#interlock)"/>
+  </g>
+</svg>

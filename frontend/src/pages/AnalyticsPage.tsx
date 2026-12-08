@@ -1,3 +1,4 @@
+import { DetailSection } from "../components/DetailSection";
 import React, { useEffect, useState } from "react";
 import {
   Bar,
@@ -14,6 +15,14 @@ import {
 import { api } from "../api/client";
 import type { AnalyticsBundle, PairedSummaryRow } from "../types";
 
+const scenarioNames: Record<string, string> = {
+  baseline: "Baseline", bad_rich: "High adversarial stake", bad_poor: "Low adversarial stake",
+  multi_company_bias: "Multi-company bias", late_turners: "Late turners",
+  mid_run_joiners: "Mid-run joiners", alternative_bias: "Alternative bias",
+  argmax_vs_draw: "Argmax vs. draw", overload_8rps: "Overload (8 req/s)",
+};
+const scenarioLabel = (id: string) => scenarioNames[id] ?? id.replace(/_/g, " ");
+
 const HEADLINE_METRICS: Array<{ key: string; label: string; scalePct: boolean; unit: string }> = [
   { key: "m1_bad200_proposed_post_rate", label: "M1: Bad-200 Proposed Slots (Post-Warmup)", scalePct: true, unit: "%" },
   { key: "m2_bad200_selection_prob_final", label: "M2: Bad-200 Selection Probability Share", scalePct: true, unit: "%" },
@@ -27,52 +36,42 @@ const HEADLINE_METRICS: Array<{ key: string; label: string; scalePct: boolean; u
 ];
 
 export const AnalyticsPage: React.FC = () => {
+  const [version, setVersion] = useState<"2.0" | "2.1">("2.1");
   const [data, setData] = useState<AnalyticsBundle | null>(null);
   const [selectedScenario, setSelectedScenario] = useState("baseline");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const load = async () => {
+    let current = true;
+    api.analytics(version).then((result) => {
+      if (current) { setData(result); setLoading(false); }
+    }).catch((err: unknown) => {
+      if (current) { setError(err instanceof Error ? err.message : "Failed to load analytics"); setLoading(false); }
+    });
+    return () => { current = false; };
+  }, [version]);
+
+  const versionSelect = <label className="version-picker">
+    Engine version
+    <select className="select-light" value={version} onChange={(event) => {
+      setVersion(event.target.value as "2.0" | "2.1");
+      setSelectedScenario("baseline");
       setLoading(true);
-      try {
-        const res = await api.analytics();
-        setData(res);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to load analytics");
-      } finally {
-        setLoading(false);
-      }
-    };
-    void load();
-  }, []);
+      setError(null);
+    }}>
+      <option value="2.1">V2.1 · Corrected engine</option>
+      <option value="2.0">V2.0 · Historical results</option>
+    </select>
+  </label>;
 
-  if (loading) {
-    return (
-      <div className="container">
-        <div className="notice">Loading verified experiment analytics...</div>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="container">
-        <div className="notice notice-error">{error}</div>
-      </div>
-    );
-  }
-
-  if (!data || !data.available) {
-    return (
-      <div className="container">
-        <h1 className="section-heading">Experiment Analytics</h1>
-        <div className="notice">
-          {data?.message ?? "No verified experiment results are available yet. Run scripts/run_experiments.py."}
-        </div>
-      </div>
-    );
-  }
+  if (loading || error || !data?.available) return <div className="container">
+    <h1 className="section-heading">Results</h1>
+    {versionSelect}
+    <div className={error ? "notice notice-error" : "notice"} role="status">
+      {loading ? "Loading the selected research bundle…" : error || data?.message || "Results unavailable."}
+    </div>
+  </div>;
 
   const rows: PairedSummaryRow[] = data.paired_summary ?? [];
   const scenarios = Array.from(new Set(rows.filter((r) => r.variant === "standard").map((r) => r.scenario)));
@@ -84,11 +83,11 @@ export const AnalyticsPage: React.FC = () => {
     const m1 = rows.find((r) => r.scenario === sc && r.variant === "standard" && r.metric === "m1_bad200_proposed_post_rate");
     const m5 = rows.find((r) => r.scenario === sc && r.variant === "standard" && r.metric === "m5_invalid_txs_post_rate");
     return {
-      scenario: sc,
-      tradBadProp: m1 ? Number((m1.traditional_mean * 100).toFixed(2)) : 0,
-      tcBadProp: m1 ? Number((m1.trustchain_mean * 100).toFixed(2)) : 0,
-      tradWasted: m5 ? Number((m5.traditional_mean * 100).toFixed(2)) : 0,
-      tcWasted: m5 ? Number((m5.trustchain_mean * 100).toFixed(2)) : 0,
+      scenario: scenarioLabel(sc),
+      tradBadProp: m1 ? Number((m1.traditional_mean * 100).toFixed(2)) : null,
+      tcBadProp: m1 ? Number((m1.trustchain_mean * 100).toFixed(2)) : null,
+      tradWasted: m5 ? Number((m5.traditional_mean * 100).toFixed(2)) : null,
+      tcWasted: m5 ? Number((m5.trustchain_mean * 100).toFixed(2)) : null,
     };
   });
 
@@ -112,15 +111,15 @@ export const AnalyticsPage: React.FC = () => {
     <div className="container">
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 16, flexWrap: "wrap", marginBottom: 16 }}>
         <div>
-          <h1 className="section-heading">Verified Experiment Analytics</h1>
+          <h1 className="section-heading">Results</h1>
           <p className="section-sub" style={{ marginBottom: 0 }}>
             Paired seed-level comparison outputs from the V2 simulator. All intervals are 95% t-confidence
             intervals over independent evaluation seeds.
           </p>
         </div>
-        <div className="panel" style={{ padding: "8px 14px" }}>
+        <DetailSection className="analytics-provenance view-details" title={<>{data.engine_version === "2.1" ? "V2.1 · Corrected consensus results" : "V2.0 · Historical results"}</>}>
           <div className="tabular" style={{ fontSize: 12.5 }}>
-            <strong>Status:</strong> <span className="mono">{data.completion_status}</span> |{" "}
+            <strong>Scope:</strong> <span className="mono">{data.completion_status}</span> |{" "}
             <strong>Seeds:</strong> {data.n_baseline_seeds} baseline / {data.n_scenario_seeds} scenario |{" "}
             <strong>Requests/Run:</strong> {data.n_requests_per_run?.toLocaleString()}
             {data.n_requests_per_scenario_run &&
@@ -128,9 +127,17 @@ export const AnalyticsPage: React.FC = () => {
               ? ` (${data.n_requests_per_scenario_run.toLocaleString()} per scenario/ablation)`
               : ""}
           </div>
-        </div>
+          {(data.run_id || data.model_version || data.generated_utc) && (
+            <div className="mono" style={{ overflowWrap: "anywhere", marginTop: 5 }}>[{[data.run_id, data.model_version, data.generated_utc?.slice(0, 10)].filter(Boolean).join(" · ")}]</div>
+          )}
+        </DetailSection>
       </div>
 
+      <div className="analytics-toolbar">
+        {versionSelect}
+        <p>These research runs use fixed-window inference. Inclusion delay ends at first block inclusion. Decision time measures the consensus vote.</p>
+      </div>
+      {data.engine_version === "2.1" && <p className="notice">Held-out diagnostics and evaluation cohort charts have not been revalidated under V2.1. The V2.0 view contains the historical evaluation.</p>}
       <div className="panel" style={{ marginBottom: 16 }}>
         <div className="panel-header">
           <div>
@@ -147,7 +154,7 @@ export const AnalyticsPage: React.FC = () => {
           >
             {scenarios.map((sc) => (
               <option key={sc} value={sc}>
-                Scenario: {sc}
+                {scenarioLabel(sc)}
               </option>
             ))}
           </select>
@@ -169,9 +176,10 @@ export const AnalyticsPage: React.FC = () => {
               {HEADLINE_METRICS.map((m) => {
                 const r = rowByMetric.get(m.key);
                 if (!r) return null;
-                const mul = m.scalePct ? 100 : 1;
+                const seconds = m.unit === " ms" && Math.max(Math.abs(r.traditional_mean ?? 0), Math.abs(r.trustchain_mean ?? 0)) >= 1_000;
+                const multiplier = m.scalePct ? 100 : seconds ? .001 : 1;
                 const fmt = (v: number | null | undefined) =>
-                  v === null || v === undefined || Number.isNaN(v) ? "—" : `${(v * mul).toFixed(2)}${m.unit}`;
+                  v == null || !Number.isFinite(v) ? "—" : `${(v * multiplier).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${seconds ? " s" : m.unit}`;
                 const hasDiff = r.paired_diff_mean !== null && r.paired_diff_mean !== undefined && !Number.isNaN(r.paired_diff_mean);
                 return (
                   <tr key={m.key}>
@@ -202,13 +210,13 @@ export const AnalyticsPage: React.FC = () => {
           <div style={{ width: "100%", height: 270 }}>
             <ResponsiveContainer>
               <BarChart data={scenarioChart} margin={{ top: 10, right: 12, left: 0, bottom: 32 }}>
-                <CartesianGrid stroke="#E2DACB" strokeDasharray="3 3" />
+                <CartesianGrid stroke="#E3E7F0" strokeDasharray="3 3" />
                 <XAxis dataKey="scenario" tick={{ fontSize: 10.5 }} interval={0} angle={-18} textAnchor="end" />
                 <YAxis tick={{ fontSize: 11 }} unit="%" width={44} />
                 <Tooltip />
                 <Legend verticalAlign="top" height={28} />
-                <Bar dataKey="tradBadProp" name="Traditional PoS" fill="#6B7888" isAnimationActive={false} />
-                <Bar dataKey="tcBadProp" name="TrustChain" fill="#202B38" isAnimationActive={false} />
+                <Bar dataKey="tradBadProp" name="Traditional PoS" fill="#64748B" isAnimationActive={false} />
+                <Bar dataKey="tcBadProp" name="TrustChain" fill="#1B4FD8" isAnimationActive={false} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -221,24 +229,24 @@ export const AnalyticsPage: React.FC = () => {
           <div style={{ width: "100%", height: 270 }}>
             <ResponsiveContainer>
               <BarChart data={ablationChart} margin={{ top: 10, right: 12, left: 0, bottom: 20 }}>
-                <CartesianGrid stroke="#E2DACB" strokeDasharray="3 3" />
+                <CartesianGrid stroke="#E3E7F0" strokeDasharray="3 3" />
                 <XAxis dataKey="variant" tick={{ fontSize: 11 }} />
                 <YAxis tick={{ fontSize: 11 }} unit="%" width={44} />
                 <Tooltip />
                 <Legend verticalAlign="top" height={28} />
-                <Bar dataKey="traditional" name="Traditional PoS" fill="#6B7888" isAnimationActive={false} />
-                <Bar dataKey="trustchain" name="TrustChain Variant" fill="#B69A68" isAnimationActive={false} />
+                <Bar dataKey="traditional" name="Traditional PoS" fill="#64748B" isAnimationActive={false} />
+                <Bar dataKey="trustchain" name="TrustChain Variant" fill="#7950C7" isAnimationActive={false} />
               </BarChart>
             </ResponsiveContainer>
           </div>
         </div>
       </div>
 
-      {diag && diag.available && (
+      {data.engine_version === "2.0" && diag?.available && (
         <div className="grid-2" style={{ marginBottom: 16 }}>
           <div className="panel">
             <div className="panel-header">
-              <h2 className="panel-title">M8: Held-Out Model Evaluation &amp; Calibration (300 Unseen Validators)</h2>
+              <h2 className="panel-title">V2.0 Historical Held-Out Evaluation · 300 Unseen Validators</h2>
             </div>
             <div className="stat-strip" style={{ marginBottom: 14 }}>
               <div className="stat-box">
@@ -256,7 +264,7 @@ export const AnalyticsPage: React.FC = () => {
               <div className="stat-box">
                 <div className="stat-label">Honest FP Rate</div>
                 <div className="stat-value tabular">
-                  {((diag.honest_false_positive_rate ?? 0) * 100).toFixed(2)}%
+                  {diag.honest_false_positive_rate == null ? "—" : `${(diag.honest_false_positive_rate * 100).toFixed(2)}%`}
                 </div>
               </div>
             </div>
@@ -265,13 +273,13 @@ export const AnalyticsPage: React.FC = () => {
               <div style={{ width: "100%", height: 210 }}>
                 <ResponsiveContainer>
                   <LineChart data={diag.calibration_bins}>
-                    <CartesianGrid stroke="#E2DACB" strokeDasharray="3 3" />
+                    <CartesianGrid stroke="#E3E7F0" strokeDasharray="3 3" />
                     <XAxis dataKey="bin_label" tick={{ fontSize: 10 }} />
                     <YAxis domain={[0, 1]} tick={{ fontSize: 11 }} width={36} />
                     <Tooltip />
                     <Legend />
-                    <Line type="monotone" dataKey="mean_pred" name="Predicted P(bad)" stroke="#876C3D" strokeWidth={2} isAnimationActive={false} />
-                    <Line type="monotone" dataKey="frac_positive" name="Observed Fraction Bad-240" stroke="#202B38" strokeWidth={2} isAnimationActive={false} />
+                    <Line type="monotone" dataKey="mean_pred" name="Predicted P(bad)" stroke="#7950C7" strokeWidth={2} isAnimationActive={false} />
+                    <Line type="monotone" dataKey="frac_positive" name="Observed Fraction Bad-240" stroke="#1B4FD8" strokeWidth={2} isAnimationActive={false} />
                   </LineChart>
                 </ResponsiveContainer>
               </div>
@@ -280,7 +288,7 @@ export const AnalyticsPage: React.FC = () => {
 
           <div className="panel">
             <div className="panel-header">
-              <h2 className="panel-title">Cohort Effective Trust Trajectories (Representative Seed 2001)</h2>
+              <h2 className="panel-title">V2.0 Evaluation Cohorts · Representative Seed 2001</h2>
             </div>
             <p style={{ fontSize: 12.5, color: "var(--ink-dark-muted)", marginTop: 0 }}>
               Warm-up spans windows 0–11 (uniform 1.0 weight). Late turners transition at ~30% progress
@@ -291,7 +299,7 @@ export const AnalyticsPage: React.FC = () => {
               <div style={{ width: "100%", height: 235 }}>
                 <ResponsiveContainer>
                   <LineChart data={diag.trust_trajectories}>
-                    <CartesianGrid stroke="#E2DACB" strokeDasharray="3 3" />
+                    <CartesianGrid stroke="#E3E7F0" strokeDasharray="3 3" />
                     <XAxis dataKey="window" tick={{ fontSize: 11 }} />
                     <YAxis domain={[0, 1.05]} tick={{ fontSize: 11 }} width={36} />
                     <Tooltip />
@@ -299,7 +307,7 @@ export const AnalyticsPage: React.FC = () => {
                     <Line type="monotone" dataKey="honest" name="Honest" stroke="#246F52" strokeWidth={2} dot={false} isAnimationActive={false} />
                     <Line type="monotone" dataKey="biased" name="Biased" stroke="#A33E3B" strokeWidth={2} dot={false} isAnimationActive={false} />
                     <Line type="monotone" dataKey="late_turner" name="Late Turners" stroke="#8F621C" strokeWidth={2} dot={false} isAnimationActive={false} />
-                    <Line type="monotone" dataKey="always_no" name="Always-NO" stroke="#202B38" strokeWidth={1.5} dot={false} isAnimationActive={false} />
+                    <Line type="monotone" dataKey="always_no" name="Always-NO" stroke="#1B4FD8" strokeWidth={1.5} dot={false} isAnimationActive={false} />
                     <Line type="monotone" dataKey="honest_unreliable_slow" name="Slow" stroke="#586675" strokeDasharray="4 4" dot={false} isAnimationActive={false} />
                   </LineChart>
                 </ResponsiveContainer>
@@ -309,13 +317,15 @@ export const AnalyticsPage: React.FC = () => {
         </div>
       )}
 
+      {data.scale_check_status && <p className="notice">{data.scale_check_status}</p>}
       {data.scale_check && (
         <div className="panel">
           <div className="panel-header">
-            <h2 className="panel-title">1,000,000-Request Scale Check (T-S1)</h2>
-            <span className={`badge ${data.scale_check.meets_time_target_under_60min && data.scale_check.meets_memory_target_under_4gb ? "badge-accept" : "badge-pending"}`}>
-              {data.scale_check.meets_time_target_under_60min && data.scale_check.meets_memory_target_under_4gb ? "Targets Met" : "Completed"}
-            </span>
+            <h2 className="panel-title">1,000,000-request offline scale check</h2>
+            <div className="control-group">
+              <span className={`badge ${data.scale_check.meets_memory_target_under_4gb ? "badge-accept" : "badge-pending"}`}>Memory target {data.scale_check.meets_memory_target_under_4gb ? "met" : "not met"}</span>
+              <span className={`badge ${data.scale_check.meets_time_target_under_60min ? "badge-accept" : "badge-pending"}`}>Time target {data.scale_check.meets_time_target_under_60min ? "met" : "not met"}</span>
+            </div>
           </div>
           <div className="stat-strip">
             <div className="stat-box">
@@ -327,10 +337,11 @@ export const AnalyticsPage: React.FC = () => {
               <div className="stat-value tabular">{data.scale_check.elapsed_minutes} min ({data.scale_check.elapsed_seconds} s)</div>
             </div>
             <div className="stat-box">
-              <div className="stat-label">Peak Traced RAM</div>
-              <div className="stat-value tabular">{data.scale_check.peak_traced_gb} GB</div>
+              <div className="stat-label">Peak traced Python allocations</div>
+              <div className="stat-value tabular">{data.scale_check.peak_traced_gb} GiB</div>
             </div>
           </div>
+          <p className="muted-copy">Local offline benchmark. Traced allocations measure Python memory activity rather than service RAM.</p>
         </div>
       )}
     </div>

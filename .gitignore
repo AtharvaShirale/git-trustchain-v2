@@ -24,6 +24,9 @@ data/private/
 validator_properties.txt
 trustchain_histgb*.txt
 outputs/
+/frontend.zip
+/outputs.zip
+/trustchain.zip
 *.parquet
 *.log
 

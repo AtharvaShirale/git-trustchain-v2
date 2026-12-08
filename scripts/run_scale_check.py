@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import argparse
+
 import os
 os.environ.setdefault("OMP_NUM_THREADS", "1")
 
@@ -20,6 +22,11 @@ from trustchain.ml import OfflineTrustScorer
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output-file", type=Path, required=True)
+    args = parser.parse_args()
+    if args.output_file.exists():
+        parser.error("Choose a new output file to preserve previous scale measurements.")
     paths = PathConfig()
     cfg = V2Config()
     b_cfg = BankConfig()
@@ -52,9 +59,10 @@ def main() -> None:
         "traditional": res.traditional_metrics,
         "trustchain": res.trustchain_metrics,
     }
-    paths.experiments_dir.mkdir(parents=True, exist_ok=True)
-    out_file = paths.experiments_dir / "scale_check_1m.json"
-    out_file.write_text(json.dumps(sanitize_for_json(payload), indent=2, allow_nan=False), encoding="utf-8")
+    out_file = args.output_file
+    out_file.parent.mkdir(parents=True, exist_ok=True)
+    with out_file.open("x", encoding="utf-8") as output:
+        json.dump(sanitize_for_json(payload), output, indent=2, allow_nan=False)
     print(json.dumps({k: v for k, v in payload.items() if k not in ("traditional", "trustchain")}, indent=2))
     print(f"Saved 1M scale check -> {out_file}")
 

@@ -73,6 +73,11 @@ class Ledger:
         self.committed_count: int = 0
         self.committed_tx_ids: Set[int] = set()
 
+    def add_manual_account(self, account_id: int) -> None:
+        if account_id in self.accounts or account_id < self.config.n_companies:
+            raise ValueError("The manual account ID is unavailable.")
+        self.accounts[account_id] = AccountState(company_id=account_id, balance_minor=0)
+
     def create_overlay(self) -> LedgerOverlay:
         """Create a lightweight read-only copy-on-write snapshot overlay."""
         return LedgerOverlay(self)
@@ -82,9 +87,10 @@ class Ledger:
         while self.current_day < target_day:
             self.current_day += 1
             income = self.config.daily_income_minor
-            for acc in self.accounts.values():
+            for account_id, acc in self.accounts.items():
                 acc.daily_spent_minor = 0
-                acc.balance_minor += income
+                if account_id < self.config.n_companies:
+                    acc.balance_minor += income
             self.total_income_issued_minor += self.config.n_companies * income
 
     def check_tx(
@@ -93,8 +99,7 @@ class Ledger:
         overlay: Optional[LedgerOverlay] = None,
     ) -> Tuple[bool, CheckFailureReason]:
         """Strictly read-only validity check against ledger (or block overlay)."""
-        n = self.config.n_companies
-        if not (0 <= tx.sender < n and 0 <= tx.receiver < n) or tx.sender == tx.receiver:
+        if tx.sender not in self.accounts or tx.receiver not in self.accounts or tx.sender == tx.receiver:
             return False, CheckFailureReason.INVALID_PARTIES
         if tx.amount_minor <= 0 or tx.fee_minor < 0:
             return False, CheckFailureReason.INVALID_AMOUNT

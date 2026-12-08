@@ -5,6 +5,10 @@ from __future__ import annotations
 from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, Field
 
+from trustchain.config.settings import BankConfig, MAX_MANUAL_ACCOUNTS
+
+DEMO_ACCOUNT_LIMIT = BankConfig().n_companies + MAX_MANUAL_ACCOUNTS
+
 
 SystemSide = Literal["traditional", "trustchain"]
 SessionStatus = Literal[
@@ -34,7 +38,30 @@ class ScenarioUpdateRequest(BaseModel):
     seed: Optional[int] = Field(default=None, ge=1, le=999999)
 
 
+class LabModeRequest(BaseModel):
+    mode: Literal["individual", "continuous"]
+
+
+class LabSessionRequest(BaseModel):
+    session_id: str = Field(min_length=36, max_length=36)
+
+
+class LabPaymentRequest(LabSessionRequest):
+    key: str = Field(min_length=16, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    sender: int = Field(strict=True, ge=0, lt=DEMO_ACCOUNT_LIMIT)
+    receiver: int = Field(strict=True, ge=0, lt=DEMO_ACCOUNT_LIMIT)
+    amount_minor: int = Field(strict=True, ge=10_000, le=2_000_000)
+
+
+class LabRunRequest(LabSessionRequest):
+    target: Literal["payment", "trust", "prepare"]
+    payment_id: Optional[int] = Field(default=None, ge=0)
+
+
 class HealthResponse(BaseModel):
+    release_commit: Optional[str] = None
+    local_banking: bool = False
+    hosted_banking: bool = False
     status: str
     schema_version: str
     model_available: bool

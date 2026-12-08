@@ -1,185 +1,100 @@
-import React from "react";
-import { ArrowRight, Layers, ShieldCheck, Activity, Scale } from "lucide-react";
-import type { HealthInfo, NavSection, PublicConfigInfo } from "../types";
+import { useState } from "react";
+import { Activity, BarChart3, Crosshair, Layers, Play, ShieldCheck, Users } from "lucide-react";
+import type { NavSection, PublicConfigInfo } from "../types";
+import { BlockMesh } from "../components/BlockMesh";
 
-interface HomePageProps {
-  health: HealthInfo | null;
-  config: PublicConfigInfo | null;
-  onNavigate: (section: NavSection) => void;
+const sample = [
+  { id: "A", stake: 40, trust: .45 },
+  { id: "B", stake: 30, trust: .95 },
+  { id: "C", stake: 20, trust: .80 },
+  { id: "D", stake: 10, trust: .65 },
+];
+const percent = (value: number) => `${(value * 100).toFixed(1)}%`;
+
+function Draw() {
+  const [draw, setDraw] = useState(385);
+  const unit = draw / 1000;
+  const policies = [
+    { name: "Traditional PoS", rule: "Eligible stake", weights: sample.map((row) => row.stake) },
+    { name: "TrustChain", rule: "Eligible stake × effective trust", weights: sample.map((row) => row.stake * row.trust) },
+  ].map((policy) => {
+    const total = policy.weights.reduce((sum, weight) => sum + weight, 0);
+    let cumulative = 0;
+    const shares = policy.weights.map((weight) => weight / total);
+    const winner = shares.findIndex((share) => (cumulative += share) > unit);
+    return { ...policy, shares, winner };
+  });
+
+  return <section className="draw-card" aria-labelledby="draw-title">
+    <div className="draw-intro">
+      <span className="draw-icon"><Crosshair size={25} /></span>
+      <h2 id="draw-title">The Draw</h2>
+      <p>How is the proposer selected?</p>
+      <small>Illustrative example with four eligible validators. Both lotteries use the same draw and the same raw stake.</small>
+    </div>
+    <div className="draw-visual">
+      {policies.map((policy) => (
+        <div className="draw-policy" key={policy.name}>
+          <div className="draw-label"><strong>{policy.name}</strong><span>{policy.rule}</span><b aria-live="polite">Validator {sample[policy.winner].id} selected</b></div>
+          <div className="probability-track" aria-label={`${policy.name} selection probabilities`}>
+            {policy.shares.map((share, i) => (
+              <span key={sample[i].id} className={`probability-segment segment-${i}`} style={{ flex: share }} title={`Validator ${sample[i].id}: ${percent(share)}`}>
+                {sample[i].id} <span>{percent(share)}</span>
+              </span>
+            ))}
+            <i className="draw-marker" aria-hidden="true" style={{ left: `${unit * 100}%` }} />
+          </div>
+          <p className="draw-mobile-shares">{policy.shares.map((share, i) => `${sample[i].id} ${percent(share)}`).join(" · ")}</p>
+        </div>
+      ))}
+      <div className="draw-controls">
+        <label htmlFor="shared-draw">Shared draw <output htmlFor="shared-draw">{percent(unit)}</output></label>
+        <input id="shared-draw" type="range" min={0} max={999} value={draw} onChange={(event) => setDraw(Number(event.target.value))} />
+        <button type="button" className="btn btn-outline btn-sm" onClick={() => setDraw(Math.floor(Math.random() * 1000))}>Draw again</button>
+      </div>
+    </div>
+    <div className="draw-details">
+      <table>
+        <caption>Illustrative inputs</caption>
+        <thead><tr><th scope="col">Validator</th><th scope="col">Stake</th><th scope="col">Trust</th></tr></thead>
+        <tbody>{sample.map((row, index) => <tr key={row.id}><th scope="row"><span className={`sample-key segment-${index}`}>{row.id}</span></th><td>{row.stake}</td><td>{row.trust.toFixed(2)}</td></tr>)}</tbody>
+      </table>
+      <p>Probability = weight ÷ total weight. Consensus voting uses raw active stake.</p>
+    </div>
+  </section>;
 }
 
-export const HomePage: React.FC<HomePageProps> = ({ health, config, onNavigate }) => {
-  return (
-    <div>
-      <section className="midnight-band">
-        <div className="container">
-          <div className="hero-grid">
-            <div>
-              <p className="eyebrow">Blockchain Consensus Research Simulation</p>
-              <h1 className="hero-title">
-                Behaviour-Aware Proposer Selection Without Altering Consensus
-              </h1>
-              <p className="hero-lead">
-                TrustChain investigates whether pairing validator stake with an observed
-                reliability score improves proposer quality, transaction inclusion, and
-                block efficiency in a simulated Proof-of-Stake network—while keeping
-                the raw-stake two-thirds consensus vote completely intact.
-              </p>
-              <div className="hero-actions">
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => onNavigate("simulation")}
-                >
-                  Open Live Paired Simulation
-                  <ArrowRight size={16} />
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-outline-light"
-                  onClick={() => onNavigate("analytics")}
-                >
-                  View Experiment Analytics
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-outline-light"
-                  onClick={() => onNavigate("methodology")}
-                >
-                  Read Methodology
-                </button>
-              </div>
-            </div>
+interface HomePageProps {
+  onNavigate: (page: NavSection) => void;
+  config: PublicConfigInfo | null;
+}
 
-            <div className="panel-dark">
-              <div className="panel-header">
-                <h2 className="panel-title">Core Selection Comparison</h2>
-                <span className="badge badge-sand">Simulated V2 Engine</span>
-              </div>
-              <div style={{ display: "grid", gap: 12 }}>
-                <div className="stat-box">
-                  <div className="stat-label">Traditional Proof of Stake</div>
-                  <div className="stat-value mono" style={{ fontSize: 15 }}>
-                    proposer_weight = raw_stake
-                  </div>
-                  <p style={{ margin: "6px 0 0 0", fontSize: 13, color: "var(--ink-light-muted)" }}>
-                    Stake-only lottery turns depend solely on locked stake. High-stake
-                    unreliable, censoring, or offline validators propose proportionally to wealth.
-                  </p>
-                </div>
-
-                <div className="stat-box">
-                  <div className="stat-label">TrustChain Selection Policy</div>
-                  <div className="stat-value mono" style={{ fontSize: 15 }}>
-                    proposer_weight = raw_stake * max(trust, 0.05)
-                  </div>
-                  <p style={{ margin: "6px 0 0 0", fontSize: 13, color: "var(--ink-light-muted)" }}>
-                    An offline-calibrated HistGradientBoosting model scores observable
-                    window behaviour. Smoothed trust reduces unreliable proposer frequency
-                    without banning any validator or modifying vote weights.
-                  </p>
-                </div>
-
-                <div className="stat-strip">
-                  <div className="stat-box">
-                    <div className="stat-label">Validator Nodes</div>
-                    <div className="stat-value tabular">1,000</div>
-                  </div>
-                  <div className="stat-box">
-                    <div className="stat-label">Slot Interval</div>
-                    <div className="stat-value tabular">
-                      {config ? `${config.slot_duration_ms / 1000} s` : "12 s"}
-                    </div>
-                  </div>
-                  <div className="stat-box">
-                    <div className="stat-label">Consensus Quorum</div>
-                    <div className="stat-value tabular">2/3 Raw Stake</div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
+export function HomePage({ onNavigate, config }: HomePageProps) {
+  const detail = [
+    { icon: Users, title: "1,000 validators", description: "Diverse simulated behaviours" },
+    { icon: Layers, title: "Trust-based lottery", description: "Proposer selection only" },
+    { icon: ShieldCheck, title: "Raw-stake voting", description: "Two-thirds acceptance threshold" },
+    { icon: Activity, title: `${(config?.slot_duration_ms ?? 12000) / 1000}-second slots`, description: "Paired research simulation" },
+  ];
+  return <div className="research-home">
+    <section className="research-hero">
+      <div className="hero-copy">
+        <h1>Beyond Stake.<br />Towards <span>Trust.</span></h1>
+        <p className="hero-description">TrustChain uses <strong>learned trust to select proposers</strong>. Raw stake determines voting power.</p>
+        <div className="hero-actions">
+          <button className="btn btn-primary" type="button" onClick={() => onNavigate("simulation")}><Play size={17} /> Explore simulation</button>
+          <button className="btn btn-outline" type="button" onClick={() => onNavigate("analytics")}><BarChart3 size={18} /> View results</button>
+          <button className="btn btn-outline" type="button" onClick={() => onNavigate("methodology")}>How it works</button>
         </div>
-      </section>
-
-      <section className="container">
-        <h2 className="section-heading">Why Proposer Selection Matters</h2>
-        <p className="section-sub">
-          Consensus thresholds determine whether a proposed block is accepted or rejected,
-          but the slot proposer decides which pending transactions enter the block, in what
-          order, and how quickly the block is broadcast before the voting deadline.
-        </p>
-
-        <div className="grid-4">
-          <div className="panel">
-            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
-              <Scale size={18} color="#876C3D" />
-              <strong>Immutable Raw Consensus</strong>
-            </div>
-            <p style={{ margin: 0, fontSize: 13.5, color: "var(--ink-dark-muted)" }}>
-              Trust never weights consensus votes, never modifies raw active stake, and never
-              changes the integer 2/3 acceptance or greater-than-1/3 rejection rules.
-            </p>
-          </div>
-
-          <div className="panel">
-            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
-              <Layers size={18} color="#876C3D" />
-              <strong>Slot &amp; Mempool Lifecycle</strong>
-            </div>
-            <p style={{ margin: 0, fontSize: 13.5, color: "var(--ink-dark-muted)" }}>
-              Shared Poisson demand enters chain-local mempools. Six validator-proposer
-              behaviours determine missed slots, empty blocks, ordering bias, and wasted space.
-            </p>
-          </div>
-
-          <div className="panel">
-            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
-              <Activity size={18} color="#876C3D" />
-              <strong>Strict Causal Trust</strong>
-            </div>
-            <p style={{ margin: 0, fontSize: 13.5, color: "var(--ink-dark-muted)" }}>
-              Proposer weights for any slot only use completed 1,000-attempt observation windows,
-              starting after a 12-window stake-only warm-up with a mandatory 0.05 floor.
-            </p>
-          </div>
-
-          <div className="panel">
-            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
-              <ShieldCheck size={18} color="#876C3D" />
-              <strong>Runtime Label Isolation</strong>
-            </div>
-            <p style={{ margin: 0, fontSize: 13.5, color: "var(--ink-dark-muted)" }}>
-              Production inference loads a pre-trained, validator-grouped calibrated model
-              without reading training label files or sealed evaluation sheets.
-            </p>
-          </div>
-        </div>
-
-        <div className="panel" style={{ marginTop: 20 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
-            <div>
-              <strong>Local Environment Status</strong>
-              <p style={{ margin: "4px 0 0 0", fontSize: 13, color: "var(--ink-dark-muted)" }}>
-                Backend Schema: <span className="mono">{health?.schema_version ?? "..."}</span>
-                {" | "}
-                Offline Calibrated Model:{" "}
-                <span className="mono">
-                  {health?.model_available ? health.model_version : "Unavailable"}
-                </span>
-                {" | "}
-                Analytics Dataset:{" "}
-                <span className="mono">
-                  {health?.analytics_available ? health.analytics_status : "Not yet generated"}
-                </span>
-              </p>
-            </div>
-            <button type="button" className="btn btn-secondary" onClick={() => onNavigate("simulation")}>
-              Launch Simulation Workspace
-            </button>
-          </div>
-        </div>
-      </section>
-    </div>
-  );
-};
+      </div>
+      <figure className="mesh-figure">
+        <BlockMesh />
+        <figcaption>Illustrative network · live results are in Simulation</figcaption>
+      </figure>
+    </section>
+    <div className="research-facts">{detail.map(({ icon: Icon, title, description }) =>
+      <div className="research-fact" key={title}><span><Icon size={22} /></span><div><strong>{title}</strong><small>{description}</small></div></div>
+    )}</div>
+    <Draw />
+  </div>;
+}

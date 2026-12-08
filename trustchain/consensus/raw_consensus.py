@@ -30,6 +30,7 @@ class TxConsensusResult:
     no_share: float
     seen_share: float
     timeline: Optional[Dict[str, Any]] = None
+    deciding_validator_id: Optional[int] = None
 
 
 @dataclass
@@ -53,6 +54,7 @@ def evaluate_block_consensus(
     config: Optional[V2Config] = None,
     include_timelines: bool = False,
     expected_raw_stake_int: Optional[np.ndarray] = None,
+    timeline_indices: Optional[tuple[int, ...]] = None,
 ) -> BlockConsensusResult:
     """Evaluate exact integer 2/3 raw-stake consensus across all transactions in a block."""
     cfg = config or registry.config
@@ -86,8 +88,10 @@ def evaluate_block_consensus(
     q_num = cfg.quorum_numerator
     q_den = cfg.quorum_denominator
 
-    if total_active_stake_int <= 0 or q_den * on_time_stake_int < q_num * total_active_stake_int:
-        # Quorum cannot possibly be reached before deadline -> all txs undecided
+    accept_threshold = q_num * total_active_stake_int
+    reject_threshold = (q_den - q_num) * total_active_stake_int
+    available = q_den * on_time_stake_int
+    if total_active_stake_int <= 0 or not on_time_count:
         seen_share = (on_time_stake_int / total_active_stake_int) if total_active_stake_int > 0 else 0.0
         undecided_list = [
             TxConsensusResult(
@@ -126,8 +130,6 @@ def evaluate_block_consensus(
 
     sorted_votes = votes_matrix[sorted_idx, :]  # shape (K, B)
     tx_results: List[TxConsensusResult] = []
-    accept_threshold = q_num * total_active_stake_int
-    reject_threshold = (q_den - q_num) * total_active_stake_int
 
     stakes_col = sorted_stakes[:, None]
     cum_yes_all = np.cumsum(np.where(sorted_votes, stakes_col, 0), axis=0, dtype=np.int64)
@@ -143,18 +145,19 @@ def evaluate_block_consensus(
         acc_hits = np.where(q_den * cum_yes >= accept_threshold)[0]
         rej_hits = np.where(q_den * cum_no > reject_threshold)[0]
 
-        if len(acc_hits) > 0:
+        deciding_index = None
+        if available >= accept_threshold and len(acc_hits) > 0:
             outcome = 1
-            decision_ms = float(sorted_reply[acc_hits[0]])
-        elif len(rej_hits) > 0:
+            deciding_index = acc_hits[0]
+        elif available > reject_threshold and len(rej_hits) > 0:
             outcome = 0
-            decision_ms = float(sorted_reply[rej_hits[0]])
+            deciding_index = rej_hits[0]
         else:
             outcome = -1
-            decision_ms = float(deadline_ms)
+        decision_ms = float(deadline_ms if deciding_index is None else sorted_reply[deciding_index])
 
         timeline = None
-        if include_timelines:
+        if include_timelines and (timeline_indices is None or j in timeline_indices):
             timeline = {
                 "validator_id": sorted_ids.tolist(),
                 "reply_ms": np.round(sorted_reply, 3).tolist(),
@@ -176,6 +179,7 @@ def evaluate_block_consensus(
                 no_share=no_total / total_active_stake_int,
                 seen_share=seen_share,
                 timeline=timeline,
+                deciding_validator_id=None if deciding_index is None else int(sorted_ids[deciding_index]),
             )
         )
 

@@ -1,3 +1,4 @@
+import { DetailSection } from "../components/DetailSection";
 import React, { useState } from "react";
 import { Pause, Play, RotateCcw, StepForward, ChevronDown, ChevronUp } from "lucide-react";
 import { api } from "../api/client";
@@ -17,6 +18,7 @@ interface SimulationPageProps {
   config: PublicConfigInfo | null;
   wsConnected: boolean;
   onRefreshSnapshot: () => Promise<void>;
+  onEndResearch?: () => void;
 }
 
 const SystemPanel: React.FC<{
@@ -24,13 +26,16 @@ const SystemPanel: React.FC<{
   title: string;
   subtitle: string;
   bundle: SystemSlotBundle | null;
+  phase: "warmup" | "completed" | "waiting";
+  warmupCommitted?: number;
   selectedValidatorId: number | null;
   onInspectValidator: (vid: number, side: SystemSide) => void;
-}> = ({ side, title, subtitle, bundle, selectedValidatorId, onInspectValidator }) => {
+}> = ({ side, title, subtitle, bundle, phase, warmupCommitted, selectedValidatorId, onInspectValidator }) => {
   const [showBlockTxs, setShowBlockTxs] = useState(false);
 
   const statusBadge = () => {
-    if (!bundle) return <span className="badge badge-neutral">Waiting</span>;
+    if (phase === "completed") return <span className="badge badge-neutral">Completed</span>;
+    if (!bundle) return <span className="badge badge-neutral">{phase === "warmup" ? "Warm-up" : "Waiting"}</span>;
     switch (bundle.proposer_status) {
       case "built":
         return <span className="badge badge-accept">Block Proposed</span>;
@@ -55,12 +60,12 @@ const SystemPanel: React.FC<{
 
       {!bundle ? (
         <div className="notice">
-          Press <strong>Start</strong> or <strong>Step Forward</strong> to run the paired V2 engine.
-          Warm-up windows 0–11 run at accelerated speed using genuine stake-only simulation before
-          entering trust-aware observation slots.
+          {phase === "warmup" ? <>Stake-only warm-up · {warmupCommitted ?? 0} committed transactions</>
+            : phase === "completed" ? "This chain has finished."
+            : <>Press <strong>Start</strong> or <strong>Step Forward</strong> to run the paired V2 engine.</>}
         </div>
       ) : (
-        <div style={{ display: "grid", gap: 14 }}>
+        <div className="simulation-panel-body">
           <div className="stat-strip">
             <div className="stat-box">
               <div className="stat-label">Proposer</div>
@@ -81,7 +86,7 @@ const SystemPanel: React.FC<{
             <div className="stat-box">
               <div className="stat-label">Effective Trust</div>
               <div className="stat-value tabular">
-                {side === "traditional" ? "1.0000 (Stake Only)" : bundle.proposer_effective_trust.toFixed(4)}
+                {side === "traditional" ? "1.0000" : bundle.proposer_effective_trust.toFixed(4)}
               </div>
             </div>
             <div className="stat-box">
@@ -116,18 +121,18 @@ const SystemPanel: React.FC<{
             </div>
           </div>
 
-          <ValidatorGridCanvas
+          <div className="simulation-grid"><ValidatorGridCanvas
             system={side}
             codes={bundle.validator_states.codes}
             proposerId={bundle.proposer_id}
             selectedValidatorId={selectedValidatorId}
             onSelectValidator={(vid) => onInspectValidator(vid, side)}
-          />
+          /></div>
 
-          <ConsensusTimelineChart
+          <div className={bundle.featured_timeline ? "simulation-plot has-timeline" : "simulation-plot"}><ConsensusTimelineChart
             timeline={bundle.featured_timeline}
             proposerStatus={bundle.proposer_status}
-          />
+          /></div>
 
           <div style={{ borderTop: "1px solid var(--warm-border)", paddingTop: 10 }}>
             <button
@@ -206,6 +211,7 @@ export const SimulationPage: React.FC<SimulationPageProps> = ({
   config,
   wsConnected,
   onRefreshSnapshot,
+  onEndResearch,
 }) => {
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -242,7 +248,8 @@ export const SimulationPage: React.FC<SimulationPageProps> = ({
   const selectedScenarioObj = config?.scenarios.find((s) => s.id === (snapshot?.scenario ?? "baseline"));
 
   return (
-    <div>
+    <div className="simulation-shell">
+      <div className="simulation-heading"><h1>Paired simulation</h1><p>Traditional PoS and TrustChain on the same demand stream.</p></div>
       <div className="control-bar">
         <div className="control-inner">
           <div className="control-group">
@@ -283,10 +290,12 @@ export const SimulationPage: React.FC<SimulationPageProps> = ({
               className="btn btn-outline-light btn-sm"
               disabled={busy}
               onClick={() => runAction(() => api.reset())}
+              title="Reset this network and clear its in-memory simulation history"
             >
               <RotateCcw size={14} />
               Reset
             </button>
+            {onEndResearch && <button type="button" className="btn btn-outline-light btn-sm" disabled={busy} onClick={onEndResearch}>End Research Session</button>}
           </div>
 
           <div className="control-group">
@@ -326,18 +335,15 @@ export const SimulationPage: React.FC<SimulationPageProps> = ({
 
           <div className="control-group tabular" style={{ fontSize: 12.5 }}>
             <span className="badge badge-sand">
-              {status.toUpperCase()} | Slot {snapshot?.current_slot ?? 0}
+              {status.charAt(0).toUpperCase() + status.slice(1)} · Slot {(snapshot?.current_slot ?? 0).toLocaleString()}
             </span>
-            <span style={{ color: "var(--ink-light-muted)" }}>
-              Seed <span className="mono">{snapshot?.seed ?? 2026}</span>
-              {" | "}
-              {wsConnected ? "Stream Active" : "HTTP Sync"}
-            </span>
+
           </div>
         </div>
       </div>
 
-      <div className="container">
+      <div className="container simulation-content">
+        {isRunning && !wsConnected && <p role="status" className="notice">The live connection is reconnecting. The last available frame is retained.</p>}
         {actionError && (
           <div className="notice notice-error" style={{ marginBottom: 14 }}>
             {actionError}
@@ -353,28 +359,21 @@ export const SimulationPage: React.FC<SimulationPageProps> = ({
           <div className="warmup-banner">
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
               <div>
-                <strong>Warm-Up Phase (Observation Windows 0–11):</strong>{" "}
-                <span style={{ color: "var(--ink-light-muted)", fontSize: 13 }}>
-                  Both chains execute genuine stake-only proposer selection while collecting 12,000
-                  voting attempts before learned trust scores unlock.
-                </span>
+                <strong>{snapshot?.model_available ? "Preparing learned trust" : "Collecting voting observations"}</strong>
               </div>
               <span className="mono tabular" style={{ fontSize: 13 }}>
                 {wu.attempts.toLocaleString()} / {wu.target.toLocaleString()} attempts ({wuPct}%)
               </span>
             </div>
-            <div className="progress-track">
+            <div className="progress-track" role="progressbar" aria-label="Learned trust preparation" aria-valuenow={Math.min(wu.attempts, wu.target)} aria-valuemax={wu.target}>
               <div className="progress-fill" style={{ width: `${wuPct}%` }} />
             </div>
           </div>
         )}
 
-        {selectedScenarioObj && (
-          <div style={{ marginBottom: 12, fontSize: 13, color: "var(--ink-dark-muted)" }}>
-            <strong>Active Scenario:</strong> {selectedScenarioObj.label} — {selectedScenarioObj.description}
-          </div>
-        )}
-
+        <DetailSection className="view-details" title={<>Slot lifecycle and scenario details</>}>
+          <p>{selectedScenarioObj?.description} Seed {snapshot?.seed ?? 2026} · {wsConnected ? "Live stream" : "HTTP synchronization"}.</p>
+          <p>Traditional PoS uses stake as its lottery weight. TrustChain multiplies stake by effective trust. The voting rules use raw active stake for both.</p>
         <LifecycleFlow
           status={status}
           hasSlotData={latest !== null}
@@ -382,20 +381,25 @@ export const SimulationPage: React.FC<SimulationPageProps> = ({
           blockTxCount={(latest?.traditional?.block_tx_count ?? 0) + (latest?.trustchain?.block_tx_count ?? 0)}
         />
 
-        <div className="grid-2">
+        </DetailSection>
+        <div className="grid-2 simulation-pair">
           <SystemPanel
             side="traditional"
-            title="Traditional PoS (Stake-Only)"
-            subtitle="proposer_weight = raw_stake | consensus = 2/3 raw stake"
+            title="Traditional PoS"
+            subtitle="Stake-weighted proposer selection"
             bundle={latest?.traditional ?? null}
+            phase={status === "completed" || latest?.traditional_finished ? "completed" : status === "warmup" ? "warmup" : "waiting"}
+            warmupCommitted={snapshot?.warmup_progress.trad_committed}
             selectedValidatorId={drawerDetail?.system === "traditional" ? drawerDetail.validator_id : null}
             onInspectValidator={inspectValidator}
           />
           <SystemPanel
             side="trustchain"
-            title="TrustChain (Behaviour-Aware)"
-            subtitle="proposer_weight = raw_stake x max(trust, 0.05) | consensus = 2/3 raw stake"
+            title="TrustChain"
+            subtitle="Trust-weighted proposer selection"
             bundle={latest?.trustchain ?? null}
+            phase={status === "completed" || latest?.trustchain_finished ? "completed" : status === "warmup" ? "warmup" : "waiting"}
+            warmupCommitted={snapshot?.warmup_progress.tc_committed}
             selectedValidatorId={drawerDetail?.system === "trustchain" ? drawerDetail.validator_id : null}
             onInspectValidator={inspectValidator}
           />

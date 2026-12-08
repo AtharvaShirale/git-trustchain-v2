@@ -5,7 +5,6 @@ from __future__ import annotations
 import base64
 import os
 from pathlib import Path
-from types import SimpleNamespace
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -15,16 +14,11 @@ from trustchain.ml.scorer import OfflineTrustScorer
 from trustchain.validators.registry import load_world_registry
 
 
-def test_public_analytics_fallback_when_experiments_missing(tmp_path: Path, monkeypatch):
+def test_both_public_analytics_versions_use_packaged_artifacts():
     project_root = Path(__file__).resolve().parents[1]
     public_analytics = project_root / "data" / "public" / "analytics" / "analytics_bundle.json"
     assert public_analytics.exists()
 
-    monkeypatch.setattr(
-        backend_main,
-        "PathConfig",
-        lambda: SimpleNamespace(experiments_dir=tmp_path / "missing_experiments"),
-    )
     resolved = backend_main._resolve_analytics_file("analytics_bundle.json")
     assert resolved == public_analytics
 
@@ -35,6 +29,8 @@ def test_public_analytics_fallback_when_experiments_missing(tmp_path: Path, monk
         assert body["available"] is True
         assert "paired_summary" in body
         assert "scale_check" in body
+        assert body["engine_version"] == "2.1"
+        assert client.get("/api/analytics?version=2.0").json()["engine_version"] == "2.0"
 
 
 def test_env_model_and_excel_overrides(tmp_path: Path, monkeypatch):
@@ -91,26 +87,26 @@ def test_env_model_and_excel_overrides(tmp_path: Path, monkeypatch):
 
 
 def test_backend_uses_model_secret_file_override(tmp_path: Path, monkeypatch):
-    from backend.session_manager import SimulationSessionManager
-
     model_file = tmp_path / "trustchain_histgb_v2.b64"
     model_file.write_text("sample-private-fragment", encoding="ascii")
     monkeypatch.setenv("TRUSTCHAIN_MODEL_PATH", str(model_file))
-    monkeypatch.setattr(backend_main, "_MANAGER", SimulationSessionManager(n_requests=200))
+    backend_main._load_runtime_assets.cache_clear()
+    try:
+        with TestClient(backend_main.app) as client:
+            health = client.get("/api/health").json()
+            assert health["model_available"] is False
+            assert health["model_error"] == "Trained model unavailable (ValueError)."
+            assert "sample-private-fragment" not in str(health)
 
-    with TestClient(backend_main.app) as client:
-        health = client.get("/api/health").json()
-        assert health["model_available"] is False
-        assert health["model_error"] == "Trained model unavailable (ValueError)."
-        assert "sample-private-fragment" not in str(health)
-
-    model_file.write_bytes(base64.b64encode(PathConfig().default_model_path.read_bytes()))
-    monkeypatch.setattr(backend_main, "_MANAGER", None)
-    with TestClient(backend_main.app) as client:
-        health = client.get("/api/health").json()
-        assert health["model_available"] is True
-        assert health["model_version"] == "histgb_bad240_27f_v2.0"
-        assert health["model_error"] is None
+        model_file.write_bytes(base64.b64encode(PathConfig().default_model_path.read_bytes()))
+        backend_main._load_runtime_assets.cache_clear()
+        with TestClient(backend_main.app) as client:
+            health = client.get("/api/health").json()
+            assert health["model_available"] is True
+            assert health["model_version"] == "histgb_bad240_27f_v2.0"
+            assert health["model_error"] is None
+    finally:
+        backend_main._load_runtime_assets.cache_clear()
 
 
 def test_vercel_cors_headers_with_configured_regex(monkeypatch):

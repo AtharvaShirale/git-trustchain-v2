@@ -16,6 +16,7 @@ import numpy as np
 import pandas as pd
 from scipy.special import betainc
 
+from trustchain.config.settings import MAX_MANUAL_ACCOUNTS
 from trustchain.config import V2Config
 
 
@@ -26,6 +27,7 @@ class ClosedWindowRecord:
     df: pd.DataFrame
     peer_bias_max: np.ndarray
     hist_bias_max: np.ndarray
+    votes_cast: np.ndarray
 
 
 def _vectorized_nan_p95(mat: np.ndarray) -> np.ndarray:
@@ -56,7 +58,7 @@ def _vectorized_nan_p95(mat: np.ndarray) -> np.ndarray:
 class ObservationTrackerV2:
     """Tracks transaction-attempt observations and closes 1,000-attempt windows."""
 
-    def __init__(self, n_validators: int, config: Optional[V2Config] = None):
+    def __init__(self, n_validators: int, config: Optional[V2Config] = None, *, checkpoint: bool = False):
         self.config = config or V2Config()
         self.n = int(n_validators)
         self.c = int(self.config.n_companies)
@@ -70,8 +72,8 @@ class ObservationTrackerV2:
         self.D_hist = np.zeros((self.n, self.c), dtype=np.float64)
 
         # Current-window company increments (merged into N_hist/D_hist AFTER window close)
-        self._win_N = np.zeros((self.n, self.c), dtype=np.float64)
-        self._win_D = np.zeros((self.n, self.c), dtype=np.float64)
+        self._win_N = None if checkpoint else np.zeros((self.n, self.c), dtype=np.float64)
+        self._win_D = None if checkpoint else np.zeros((self.n, self.c), dtype=np.float64)
 
         # Window-level buffers (reset at each 1,000 attempts)
         self.attempts_in_window: int = 0
@@ -84,10 +86,39 @@ class ObservationTrackerV2:
         self.votes_cast_rejected = np.zeros(self.n, dtype=np.int64)
         self.rejections_rejected = np.zeros(self.n, dtype=np.int64)
         self.disagreements = np.zeros(self.n, dtype=np.int64)
-        self._lat_buf = np.full((self.config.window_size, self.n), np.nan, dtype=np.float64)
+        self._lat_buf = None if checkpoint else np.full((self.config.window_size, self.n), np.nan, dtype=np.float64)
 
         self.prev_factors_2_to_7: Optional[np.ndarray] = None
         self.completed_windows: List[ClosedWindowRecord] = []
+        self.on_close = None
+
+    def fork_boundary(self, *, checkpoint: bool = False) -> ObservationTrackerV2:
+        """Copy carried state at a closed-window boundary, excluding working buffers."""
+        fork = ObservationTrackerV2(self.n, self.config, checkpoint=checkpoint)
+        if self.c > fork.c:
+            fork.reserve_account_columns(self.c)
+        for name in ("N_recent", "D_recent", "N_hist", "D_hist"):
+            getattr(fork, name)[:] = getattr(self, name)
+        fork.prev_factors_2_to_7 = self.prev_factors_2_to_7
+        return fork
+
+    def promote_partial_company_exposures(self) -> None:
+        """Include genuine prefix exposure without adding an incomplete feature row."""
+        self.N_hist += self._win_N
+        self.D_hist += self._win_D
+        self._reset_window()
+
+    def reserve_account_columns(self, capacity: int) -> None:
+        """Append bounded zero-exposure columns without resetting any observations."""
+        if not self.c < capacity <= self.config.n_companies + MAX_MANUAL_ACCOUNTS:
+            raise ValueError("Unsupported account exposure capacity.")
+        padding = ((0, 0), (0, capacity - self.c))
+        columns = ("N_recent", "D_recent", "N_hist", "D_hist", "_win_N", "_win_D")
+        enlarged = [None if matrix is None else np.pad(matrix, padding)
+                    for matrix in (getattr(self, column) for column in columns)]
+        for column, matrix in zip(columns, enlarged):
+            setattr(self, column, matrix)
+        self.c = capacity
 
     def record_block_attempts(
         self,
@@ -100,6 +131,8 @@ class ObservationTrackerV2:
         senders: Sequence[int],
         receivers: Sequence[int],
         validator_ids: np.ndarray,
+        *,
+        exposure_only: bool = False,
     ) -> List[ClosedWindowRecord]:
         """Record all B attempts from one block, splitting cleanly across window boundaries."""
         b = len(outcomes)
@@ -109,7 +142,7 @@ class ObservationTrackerV2:
         voters = on_time_mask & active_mask
         v_idx = np.where(voters)[0]
         rel_lat: Optional[np.ndarray] = None
-        if len(v_idx) > 0:
+        if len(v_idx) > 0 and not exposure_only:
             v_lats = bundle_reply_ms[v_idx]
             med = float(np.median(v_lats))
             if med > 0.0:
@@ -118,6 +151,10 @@ class ObservationTrackerV2:
         outcomes_arr = np.asarray(outcomes, dtype=np.int64)
         senders_arr = np.asarray(senders, dtype=np.int64)
         receivers_arr = np.asarray(receivers, dtype=np.int64)
+        if exposure_only:
+            if len(v_idx):
+                self._record_company_exposure(votes_matrix[v_idx], outcomes_arr, senders_arr, receivers_arr, v_idx)
+            return []
 
         closed_list: List[ClosedWindowRecord] = []
         pos = 0
@@ -163,27 +200,7 @@ class ObservationTrackerV2:
                     self.rejections_rejected[v_idx] += (n_rej - rej_yes)
                     self.disagreements[v_idx] += rej_yes
 
-                dec_cols = np.where((o_sub == 1) | (o_sub == 0))[0]
-                if len(dec_cols) > 0:
-                    # Aggregate company exposure counts across decided transactions in this chunk
-                    comp_exp = np.bincount(s_sub[dec_cols], minlength=self.c).astype(np.float64)
-                    comp_exp += np.bincount(r_sub[dec_cols], minlength=self.c).astype(np.float64)
-                    nonzero_c = np.where(comp_exp > 0)[0]
-                    self.N_recent[np.ix_(v_idx, nonzero_c)] += comp_exp[nonzero_c][None, :]
-                    self._win_N[np.ix_(v_idx, nonzero_c)] += comp_exp[nonzero_c][None, :]
-
-                    # Disagreement indicator matrix shape (K, len(dec_cols))
-                    expected_yes = (o_sub[dec_cols] == 1)[None, :]
-                    dis_mat = (v_sub[:, dec_cols] != expected_yes).astype(np.float64)
-                    # Build sparse/compact incidence matrix (len(dec_cols), len(nonzero_c)) -> matrix multiply!
-                    c_map = {int(c_id): idx for idx, c_id in enumerate(nonzero_c)}
-                    inc = np.zeros((len(dec_cols), len(nonzero_c)), dtype=np.float64)
-                    for col_k, (sc, rc) in enumerate(zip(s_sub[dec_cols], r_sub[dec_cols])):
-                        inc[col_k, c_map[int(sc)]] += 1.0
-                        inc[col_k, c_map[int(rc)]] += 1.0
-                    dis_company = dis_mat @ inc  # shape (K, len(nonzero_c))
-                    self.D_recent[np.ix_(v_idx, nonzero_c)] += dis_company
-                    self._win_D[np.ix_(v_idx, nonzero_c)] += dis_company
+                self._record_company_exposure(v_sub, o_sub, s_sub, r_sub, v_idx)
 
             if self.attempts_in_window >= w_size:
                 rec = self._close_window(
@@ -193,11 +210,36 @@ class ObservationTrackerV2:
                 )
                 self.completed_windows.append(rec)
                 closed_list.append(rec)
+                if self.on_close is not None:
+                    self.on_close(self)
                 self.current_window_idx += 1
 
             pos = end
 
         return closed_list
+
+    def _record_company_exposure(self, v_sub, o_sub, s_sub, r_sub, v_idx) -> None:
+        dec_cols = np.where((o_sub == 1) | (o_sub == 0))[0]
+        if len(dec_cols) > 0:
+            # Aggregate company exposure counts across decided transactions in this chunk
+            comp_exp = np.bincount(s_sub[dec_cols], minlength=self.c).astype(np.float64)
+            comp_exp += np.bincount(r_sub[dec_cols], minlength=self.c).astype(np.float64)
+            nonzero_c = np.where(comp_exp > 0)[0]
+            self.N_recent[np.ix_(v_idx, nonzero_c)] += comp_exp[nonzero_c][None, :]
+            self._win_N[np.ix_(v_idx, nonzero_c)] += comp_exp[nonzero_c][None, :]
+
+            # Disagreement indicator matrix shape (K, len(dec_cols))
+            expected_yes = (o_sub[dec_cols] == 1)[None, :]
+            dis_mat = (v_sub[:, dec_cols] != expected_yes).astype(np.float64)
+            # Build sparse/compact incidence matrix (len(dec_cols), len(nonzero_c)) -> matrix multiply!
+            c_map = {int(c_id): idx for idx, c_id in enumerate(nonzero_c)}
+            inc = np.zeros((len(dec_cols), len(nonzero_c)), dtype=np.float64)
+            for col_k, (sc, rc) in enumerate(zip(s_sub[dec_cols], r_sub[dec_cols])):
+                inc[col_k, c_map[int(sc)]] += 1.0
+                inc[col_k, c_map[int(rc)]] += 1.0
+            dis_company = dis_mat @ inc  # shape (K, len(nonzero_c))
+            self.D_recent[np.ix_(v_idx, nonzero_c)] += dis_company
+            self._win_D[np.ix_(v_idx, nonzero_c)] += dis_company
 
     def record_attempt(
         self,
@@ -359,11 +401,23 @@ class ObservationTrackerV2:
 
         self.N_hist += self._win_N
         self.D_hist += self._win_D
-        self._win_N.fill(0.0)
-        self._win_D.fill(0.0)
         self.N_recent *= cfg.company_decay
         self.D_recent *= cfg.company_decay
+        votes_cast = self.votes_cast.copy()
+        self._reset_window()
 
+        return ClosedWindowRecord(
+            window_idx=window_idx,
+            closed_at_slot=slot_idx,
+            df=df,
+            peer_bias_max=peer_max,
+            hist_bias_max=hist_max,
+            votes_cast=votes_cast,
+        )
+
+    def _reset_window(self) -> None:
+        self._win_N.fill(0.0)
+        self._win_D.fill(0.0)
         self.attempts_in_window = 0
         self.active_attempts.fill(0)
         self.votes_cast.fill(0)
@@ -374,15 +428,6 @@ class ObservationTrackerV2:
         self.rejections_rejected.fill(0)
         self.disagreements.fill(0)
         self._lat_buf.fill(np.nan)
-
-        return ClosedWindowRecord(
-            window_idx=window_idx,
-            closed_at_slot=slot_idx,
-            df=df,
-            peer_bias_max=peer_max,
-            hist_bias_max=hist_max,
-        )
-
 
 def add_causal_history_features(windows_df: pd.DataFrame, config: Optional[V2Config] = None) -> pd.DataFrame:
     """Compute the 27-feature causal history matrix strictly per validator within one run."""
