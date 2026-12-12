@@ -99,8 +99,16 @@ def restore(source, destination, key):
             for name in ASSETS:
                 target = ledger if name == LEDGER else destination / name
                 target.parent.mkdir(parents=True, exist_ok=True)
-                if name != LEDGER or not target.exists():
+                if name != LEDGER:
                     os.replace(extracted / name, target)
+                elif not target.exists():
+                    with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as file:
+                        staged = Path(file.name)
+                    try:
+                        shutil.copyfile(extracted / name, staged)
+                        os.replace(staged, target)
+                    finally:
+                        staged.unlink(missing_ok=True)
 
 
 def fetch(destination):
