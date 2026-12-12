@@ -7,7 +7,7 @@ const blocks = [
   [.83, .38, 47, "66,133,244"], [.30, .61, 49, "121,80,199"],
   [.62, .65, 57, "66,133,244"], [.88, .71, 33, "251,188,5"],
   [.12, .8, 33, "66,133,244"], [.47, .87, 32, "121,80,199"],
-  [.57, .13, 24, "66,133,244"], [.69, .46, 23, "66,133,244"],
+  [.57, .13, 24, "251,188,5"], [.69, .46, 23, "66,133,244"],
 ] as const;
 const edges = [[0,1],[0,2],[0,5],[1,10],[1,2],[2,3],[2,5],[2,6],[2,11],[3,4],[3,10],
   [4,7],[4,11],[5,6],[5,8],[5,9],[6,7],[6,9],[6,11],[8,9]];
@@ -86,7 +86,7 @@ export function BlockMesh() {
           const f = reverse ? 1 - position : position, g = 1 - f;
           const x = g * g * a.x + 2 * g * f * cx + f * f * b.x;
           const y = g * g * ay + 2 * g * f * cy + f * f * by;
-          const color = index % 7 === 0 ? "251,188,5" : index % 3 ? "66,133,244" : "121,80,199";
+          const color = index % 6 === 0 ? "251,188,5" : index % 3 ? "66,133,244" : "121,80,199";
           const glow = context.createRadialGradient(x, y, 0, x, y, Math.max(1, 14 * scale));
           glow.addColorStop(0, rgba(color, (.58 - trail * .15) * opacity));
           glow.addColorStop(1, rgba(color, 0));

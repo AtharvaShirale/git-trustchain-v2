@@ -5,6 +5,10 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
+      "source": "/api/:path*",
+      "destination": "https://trustchain-m4jk.onrender.com/api/:path*"
+    },
+    {
       "source": "/((?!api/|ws/).*)",
       "destination": "/index.html"
     }

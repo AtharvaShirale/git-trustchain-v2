@@ -5,9 +5,7 @@
  *   Warm Neutral:  #F4F0E8 (exact sRGB 85% #FFFFFF + 15% #B69A68)
  */
 
-:root,
-.simulation-grid .validator-canvas-wrap,
-.simulation-plot.has-timeline {
+:root {
   /* Core brand palette */
   --midnight: #202b38;
   --midnight-deep: #161f29;

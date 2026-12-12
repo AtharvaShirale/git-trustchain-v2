@@ -1,3 +1,9 @@
+# TrustChain local website status
+
+The active website is the V4 local Banking preview. See [V4 local setup and access limitations](docs/V4_LOCAL_WEBSITE.md). It uses Flask and the copied SQLite ledger, with Home, Customer and Admin. V4 applies prior trust to voting weight and uses TrustChain's decision for settlement. The preview is loopback-only. Hosted V4 Banking remains blocked by missing role and account authorization.
+
+The status below records the previous V2.1 system and its historical verification.
+
 # TrustChain V2 project status
 
 Protected Banking uses a versioned PostgreSQL checkpoint and journal with two roles. Its protected engine was tested beyond 96 manual payments and slot 1,200. Existing saved networks migrate on the first authorized open. See [Banking continuation and release verification](docs/BANKING_CONTINUATION_RELEASE.md) and the [previous Banking verification](docs/PERSISTENT_BANKING_RELEASE.md).

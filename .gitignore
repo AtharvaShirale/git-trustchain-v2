@@ -49,3 +49,9 @@ frontend/.env.*
 credentials*
 *.secrets*
 
+
+# Local V4 runtime assets and verification artifacts
+/.venv-v4/
+/v4/data/private/
+/v4/data/training/
+/v4/data/*.sqlite3*

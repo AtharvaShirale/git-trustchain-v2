@@ -1,0 +1,1000 @@
+ICBC
+Agricultural Bank of China
+China Construction Bank
+Bank of China
+JPMorgan Chase
+Bank of America
+BNP Paribas
+HSBC Holdings
+Crédit Agricole Group
+MUFG
+Postal Savings Bank of China
+Citigroup
+Bank of Communications
+Banco Santander
+Wells Fargo
+Barclays
+SMFG
+Groupe BPCE
+Mizuho Financial Group
+China Merchants Bank
+Société Générale
+Goldman Sachs Group
+Deutsche Bank
+Royal Bank of Canada
+UBS Group
+Industrial Bank
+HSBC
+Toronto-Dominion Bank
+China CITIC Bank
+SPD Bank
+Japan Post Bank
+Morgan Stanley
+Crédit Mutuel Group
+Lloyds Banking Group
+ING Group
+Intesa Sanpaolo
+China Minsheng Bank
+Bank of Montreal
+Bank of Nova Scotia
+China Everbright Bank
+UniCredit
+BBVA
+NatWest Group
+Standard Chartered
+Commonwealth Bank of Australia
+State Bank of India
+ANZ Group
+La Banque Postale
+Ping An Bank
+CIBC
+CaixaBank
+DZ Bank
+Nordea Bank
+Rabobank
+Westpac
+National Australia Bank
+Bank of Beijing
+Bank of Jiangsu
+DBS Group
+Commerzbank
+U.S. Bancorp
+Hua Xia Bank
+Capital One Financial
+Danske Bank
+PNC Financial Services Group
+Itaú Unibanco Holding
+KB Financial Group
+Truist Financial
+Bank of China (Hong Kong)
+Shinhan Financial Group
+China Guangfa Bank
+OCBC
+HDFC Bank
+Bank of Ningbo
+China Zheshang Bank
+ABN AMRO Bank
+Resona Holdings
+Bank of Shanghai
+Hana Financial Group
+BNP Paribas Fortis
+Banco do Brasil
+United Overseas Bank
+Erste Group Bank
+Bank of Nanjing
+Banco Bradesco
+KBC Bank
+NongHyup Financial Group
+Woori Financial Group
+National Bank of Canada
+LBBW
+Raiffeisen Gruppe
+Caixa Econômica Federal
+SEB
+Qatar National Bank
+First Abu Dhabi Bank
+Standard Chartered Hong Kong
+Santander UK Group Holdings
+Svenska Handelsbanken
+DNB Bank
+Industrial Bank of Korea
+Bank of Hangzhou
+UniCredit Bank
+Huishang Bank
+Swedbank
+Bayerische Landesbank
+Saudi National Bank
+Macquarie Bank
+Emirates NBD
+ICICI Bank
+Banco de Sabadell
+Banca Monte dei Paschi di Siena
+Al Rajhi Bank
+China Bohai Bank
+Bank Leumi
+Zürcher Kantonalbank
+Maybank
+Raiffeisen Bank International
+ING Holding Deutschland
+Banco BPM
+Bank Hapoalim
+BPER Banca
+Chongqing RCB
+Helaba
+Hang Seng Bank
+Banco Santander (Brasil)
+Evergrowing Bank
+First Citizens BancShares
+Shanghai RCB
+Belfius Bank
+Citizens Financial Group
+Huntington Bancshares
+Bank of Baroda
+CTBC Bank
+Standard Bank Group
+Bank of Taiwan
+Punjab National Bank
+Ziraat Bank
+Fifth Third Bancorp
+M&T Bank
+Fukuoka Financial Group
+Abu Dhabi Commercial Bank
+Axis Bank
+Zhongyuan Bank
+Canara Bank
+Bank of Chengdu
+Guangzhou RCB
+Gruppo BCC Iccrea
+OP Financial Group
+Bank of Ireland Group
+CIMB Group
+BBVA México
+ING Belgium
+Beijing RCB
+KeyCorp
+Bank of Changsha
+AIB Group
+Mizrahi Tefahot Bank
+Shengjing Bank
+Bank Mandiri
+Union Bank of India
+Taipei Fubon Commercial Bank
+Xiamen International Bank
+Cathay United Bank
+Taiwan Cooperative Bank
+PKO Bank Polski
+Yokohama Financial Group
+Regions Financial
+SBI Shinsei Bank
+Barclays Bank Ireland
+First Commercial Bank
+Standard Chartered Singapore
+Bankinter
+Israel Discount Bank
+National Bank of Kuwait
+Bank of Chongqing
+Bangkok Bank
+Mega Bank
+FirstRand
+Harbin Bank
+Chengdu RCB
+Kasikornbank
+NORD/LB
+E.SUN Commercial Bank
+Bank of Tianjin
+Kuwait Finance House
+OTP Bank
+Riyad Bank
+Public Bank
+Absa Group
+Bank of Guangzhou
+Chiba Bank
+Hua Nan Commercial Bank
+Mebuki Financial Group
+UniCredit Bank Austria
+Banco Comercial Português
+VakifBank
+Bank Rakyat Indonesia
+Caixa Geral de Depósitos
+ICBC (Asia)
+Eurobank
+BIDV
+Bank of India
+Isbank
+Krung Thai Bank
+Bank of Jilin
+Jyske Bank
+ANZ Bank New Zealand
+Saudi Awwal Bank
+Land Bank of Taiwan
+Shenzhen RCB
+Bank of East Asia
+Bank of Qingdao
+Unicaja Banco
+Banco Santander México
+Qilu Bank
+Dongguan RCB
+Dubai Islamic Bank
+Bank of Suzhou
+BNK Financial Group
+Siam Commercial Bank
+ČSOB
+Cassa Centrale Banca
+Government Savings Bank
+Banorte
+Chang Hwa Commercial Bank
+Kotak Mahindra Bank
+Piraeus Bank
+Hokuhoku Financial Group
+Bank of Zhengzhou
+Bank of Guiyang
+Garanti BBVA
+Indian Bank
+Banca Mediolanum
+VietinBank
+Halkbank
+Agribank
+Sichuan Bank
+Shizuoka Financial Group
+ABANCA
+Česká spořitelna
+Bank of Dongguan
+Bank Pekao
+Taishin International Bank
+Bank Central Asia
+Bank SinoPac
+Nedbank Group
+Vietcombank
+Western Alliance Bancorporation
+National Bank of Greece
+BDO Unibank
+Mashreqbank
+Alpha Bank
+Banco de Crédito e Inversiones
+ASN Bank
+Jiangsu Jiangnan RCB
+Bank of Hunan
+Hubei Bank
+Zions Bancorporation
+RHB Bank
+Flagstar Bank
+Attijariwafa bank
+Bank of Guizhou
+First International Bank of Israel
+Nishi-Nippon Financial Holdings
+Chang'an Bank
+Guilin Bank
+Erste Bank Polska
+Bank of Hebei
+Hachijuni Nagano Bank
+Kyushu Financial Group
+BAWAG Group
+Hong Leong Financial Group
+Jiangxi Bank
+Webster Financial
+Bank of Ayudhya
+First Horizon
+Hangzhou United RCB
+North Pacific Bank
+Alinma Bank
+Yamaguchi Financial Group
+Akbank
+Hankou Bank
+Banque Saudi Fransi
+ASB Bank
+Yapi Kredi
+Bank Negara Indonesia
+Kutxabank
+East West Bancorp
+Credito Emiliano
+Taiwan Business Bank
+Guangxi Beibu Gulf Bank
+Bank of New Zealand
+Migros Bank
+Luzerner Kantonalbank
+ING Bank Śląski
+Arab Bank Group
+mBank
+Komerční banka
+SCSB
+Banque Cantonale Vaudoise
+Bank of Xi'an
+Hirogin Holdings
+Abu Dhabi Islamic Bank
+Bancolombia
+BGL BNP Paribas
+Bank of Lanzhou
+Banco Santander Chile
+Popular
+Yuanta Commercial Bank
+Arab National Bank
+Bank of Jiujiang
+Bank of Wenzhou
+Westpac New Zealand
+Kyoto Financial Group
+Bank of Dalian
+UMB Financial
+Nanyang Commercial Bank
+Basler Kantonalbank
+Old National Bancorp
+Weihai Bank
+Qingdao RCB
+Tianjin RCB
+Chugin Financial Group
+Wintrust Financial
+Société Générale Luxembourg
+Guangdong Shunde RCB
+Argenta Spaarbank
+BCEE
+Guangdong Huaxing Bank
+Banco Santander Totta
+iM Financial Group
+Gunma Bank
+Zhejiang Tailong Bank
+Daishi Hokuetsu Financial Group
+Bendigo and Adelaide Bank
+China Resources Bank of Zhuhai
+SouthState Bank
+Crelan
+Bank of Kunlun
+BancoEstado
+Columbia Banking System
+Metrobank
+Bank of Queensland
+77 Bank
+Ibercaja Banco
+Banco de Crédito del Perú
+Xiamen Bank
+Valley National Bancorp
+Banque Centrale Populaire
+Bank of Gansu
+BPI
+Fudian Bank
+MB Bank
+Banco Nacional de México
+St. Galler Kantonalbank
+Qatar Islamic Bank
+Land Bank of the Philippines
+Bank of Taizhou
+Banco de Chile
+Iyogin Holdings
+Banco Davivienda
+Central Bank of India
+Bank of Rizhao
+IndusInd Bank
+Banco Safra
+Pinnacle Financial Partners
+Jiangsu Changshu RCB
+San-in Godo Bank
+LongJiang Bank
+Zhejiang Chouzhou Bank
+Bank of Tangshan
+Jinshang Bank
+Länsförsäkringar Bank
+Bank of Zhangjiakou
+Chongqing Three Gorges Bank
+Novo Banco
+Berner Kantonalbank
+Aozora Bank
+TMBThanachart Bank
+AL Sydbank
+Cullen/Frost Bankers
+Commercial Bank
+Aargauische Kantonalbank
+ATB Financial
+BSK 1818
+BOK Financial
+Gulf International Bank
+Banca Transilvania
+AMMB Holdings
+JB Financial Group
+Indian Overseas Bank
+Banco BPI
+BNP Paribas Bank Polska
+F.N.B.
+Guangdong Nanhai RCB
+Yes Bank
+Arab Banking Corporation
+IDBI Bank
+AlRayan Bank
+Scotiabank Inverlat
+Banco de la Nación Argentina
+Bank of Weifang
+Banco Itaú Chile
+HSBC México
+Scotiabank Chile
+ICBC (Macau)
+Shiga Bank
+UniCredit Bank
+Bank of Africa
+Hyakugo Bank
+VPBank
+Denizbank
+Valiant Bank
+Basellandschaftliche Kantonalbank
+Juroku Financial Group
+Zhejiang Mintai Commercial Bank
+Bank of Cangzhou
+Bank Albilad
+Saudi Investment Bank
+Tokyo Kiraboshi Financial Group
+Graubündner Kantonalbank
+Bank of Maharashtra
+Thurgauer Kantonalbank
+Techcombank
+Associated Banc-Corp
+United Bank
+Aichi Financial Group
+Bank of Ganzhou
+QNB Bank
+Bank AlJazira
+Shin Kong Bank
+Banque Cantonale de Genève
+Suhyup Bank
+Commercial Bank of Dubai
+Bank of Shangrao
+Tianjin Binhai RCB
+Fujian Haixia Bank
+Bank Millennium
+Raiffeisenbank
+Federal Bank
+Investec
+IDFC First Bank
+Toho Bank
+Ogaki Kyoritsu Bank
+Qi Shang Bank
+Investec
+UCO Bank
+Chong Hing Bank
+Nanto Bank
+Mianyang City Commercial Bank
+Keiyo Bank
+Jiangsu Zijin RCB
+Senshu Ikeda Holdings
+Banco de Bogotá
+Halyk Bank
+Nykredit Bank
+CCI Group
+Intesa Sanpaolo Bank Luxembourg
+Bank of Shaoxing
+Bank OZK
+BAC International Bank
+Wuxi RCB
+Oldenburgische Landesbank
+Banco Inbursa
+Bank of Nagoya
+MBH Bank
+Bank Muscat
+ACB
+Bank of Jining
+Volksbanken Verbund
+Kiyo Bank
+Prosperity Bancshares
+Zhejiang Hangzhou Yuhang RCB
+EQB
+Dongying Bank
+Atlantic Union Bankshares
+Citibank Singapore
+Bank of Liuzhou
+Bank of Handan
+Banque Cantonale de Fribourg
+Sichuan Tianfu Bank
+Nova Ljubljanska Banka
+Hyakujushi Bank
+Procrea Holdings
+BIL
+Bank of Urumqi
+Laurentian Bank of Canada
+Permanent TSB Group Holdings
+Liechtensteinische Landesbank
+Musashino Bank
+Access Bank
+Hancock Whitney
+HDBank
+BankUnited
+First National of Nebraska
+Sacombank
+Banc of California
+Laishang Bank
+Zhejiang Shaoxing RuiFeng RCB
+Ecobank Transnational
+Oberbank
+Eurobank Cyprus
+Dukhan Bank
+SHB
+The Co-operative Bank
+Union Bank of Taiwan
+United Bankshares
+Hamburg Commercial Bank
+Bank of Cyprus
+Bank of Chengde
+Maybank Singapore
+Banco BBVA Perú
+Zagrebačka banka
+Dah Sing Banking Group
+Jiangsu Suzhou RCB
+Doha Bank
+Commerce Bancshares
+Slovenská sporiteľňa
+TOMONY Holdings
+Jiangsu Zhangjiagang RCB
+Banco Citi México
+Taichung Commercial Bank
+Bank Rakyat
+Fulton Financial
+Glacier Bancorp
+CCF
+Leshan City Commercial Bank
+Bank Tabungan Negara
+Texas Capital Bancshares
+Jiangsu Jiangyin RCB
+Al Baraka Group
+VÚB Banka
+Bank of Ningxia
+Bank of China (Macau)
+Eastern Bankshares
+AFFIN Bank
+Schwyzer Kantonalbank
+Banca Comercială Română
+Nationale-Nederlanden Bank
+China Banking Corporation
+Commercial International Bank
+Shawbrook Bank
+KGI Bank
+Banrisul
+Burgan Bank
+Shanghai Commercial Bank
+BBVA Colombia
+Kuwait Finance House Bahrain
+Privredna banka Zagreb
+Luzhou Bank
+San ju San Financial Group
+Yamanashi Chuo Bank
+Agricultural Bank of Taiwan
+Foshan RCB
+Changsha RCB
+Bank of Qinhuangdao
+RAKBANK
+Jiangsu Kunshan RCB
+Bank of Jiaxing
+Alior Bank
+Oita Bank
+United Community Banks
+Far Eastern International Bank
+Walliser Kantonalbank
+WesBanco
+Habib Bank
+Ameris Bancorp
+LinShang Bank
+Tatra banka
+Fukui Bank
+Ningbo Commerce Bank
+Banco Pichincha
+Bank of Xingtai
+Renasant
+United Bulgarian Bank
+WaFd
+First Interstate BancSystem
+Bank of Huzhou
+UniCredit Bank Romania
+Awa Bank
+Sunny Bank
+Luso International Banking
+DSK Bank
+Bank of Quanzhou
+Bank Islam
+Miyazaki Bank
+Banco República
+National Bank of Pakistan
+HSBC Bank (Singapore)
+Banco de Galicia y Buenos Aires
+Banco Votorantim
+Gulf Bank
+Banco Industrial
+Provident Financial Services
+BancaStato
+Independent Bank
+Customers Bancorp
+Yantai Bank
+CEC Bank
+Great Wall West China Bank
+UniCredit Bulbank
+Kiwibank
+Guiyang RCB
+Bank of Iwate
+Sharjah Islamic Bank
+Manulife Bank of Canada
+Simmons First National
+MONETA Money Bank
+Zuger Kantonalbank
+Banco Popular
+Cathay General Bancorp
+Bank of Hawaii
+Chiyu Banking Corporation
+First Hawaiian
+Jiangmen RCB
+Sohar International Bank
+Banco BICE
+Tai Fung Bank
+Banco de Occidente
+Philippine National Bank
+Caixa Económica Montepio Geral
+Beacon Financial
+RCBC
+LPBank
+United Bank for Africa
+Banco di Desio e della Brianza
+Home BancShares
+Alliance Bank Malaysia
+Interbank
+BRD - Groupe Société Générale
+Landesbank Saar
+Bandhan Bank
+Al Ahli Bank of Kuwait
+Akita Bank
+Mechanics Bancorp
+Bank CIMB Niaga
+Suruga Bank
+Metro Bank Holdings
+Shikoku Bank
+Zhejiang Yiwu RCB
+Bank Handlowy w Warszawie
+Banco del Bajío
+Zenith Bank
+Tochigi Bank
+Banca Sella
+Scotiabank Perú
+Al Salam Bank
+Chiba Kogyo Bank
+WSFS Financial
+VIB
+First Financial Bancorp
+PrivatBank
+Bank of Taian
+Banco General
+Banreservas
+Seacoast
+Mauritius Commercial Bank
+Central Bancompany
+Erste&Steiermärkische Bank
+Triodos Bank
+Yamagata Bank
+Raiffeisen Bank Romania
+ČSOB
+AU Small Finance Bank
+Security Bank
+Bank of Saga
+Jammu and Kashmir Bank
+AAIB
+AMP Bank
+Swedbank
+Banco Azteca
+Union Bank of the Philippines
+TowneBank
+Warba Bank
+Bank of the Ryukyus
+QNB Egypt
+Merchants Bancorp
+Bank of Valletta
+Ehime Bank
+RBL Bank
+Xiamen RCB
+TPBank
+First BanCorp
+Punjab & Sind Bank
+First Merchants
+K&H Bank
+Banrural
+Trustmark
+National Bank of Fujairah
+Islami Bank Bangladesh
+BTV Vier Länder Bank
+Luminor Bank
+Bank of Jinhua
+TEB
+Landsbankinn
+Hope Bancorp
+First Bank of Nigeria
+Okinawa Financial Group
+Cassa di Risparmio di Bolzano
+Bank OCBC NISP
+Sonali Bank
+FIDEA Holdings
+Vakif Katilim
+Banco Daycoval
+First Busey
+OTP banka
+BLOM Bank
+Hypo Vorarlberg Bank
+Bank of Ceylon
+Crédit Immobilier et Hôtelier
+Tsukuba Bank
+ServisFirst Bancshares
+Yibin City Commercial Bank
+Ningbo YuYao RCB
+Bank al Etihad
+Banco BBVA Argentina
+TFS Financial
+Commercial Bank of Kuwait
+PPF banka
+Close Brothers
+Banco Nacional de Costa Rica
+Banco Santander Argentina
+Community Financial System
+Enterprise Financial Services
+Meezan Bank
+Ahli Bank
+QIIB
+Commercial Bank of Ethiopia
+Banca Afirme
+Bank CenterCredit
+Saikyo Bank
+Bank of Qinghai
+Northwest Bancshares
+Banque de Développement Local
+Fio banka
+Bank of Georgia
+National Bank of Bahrain
+KCB Group
+International Bancshares
+Capitec Bank Holdings
+Bank Danamon Indonesia
+Banner
+FB Financial
+Eurobank Bulgaria
+Hebei Tangshan RCB
+ABA Bank
+Bank Permata
+Erste Bank Hungary
+Banco Macro
+NBT Bancorp
+Nam A Bank
+Hilltop Holdings
+Habib Bank Zurich
+Banque Cantonale Neuchâteloise
+CVB Financial
+Jimoto Holdings
+S-Pankki
+MSB
+Kiatnakin Phatra Bank
+First Financial Bankshares
+Banco de Costa Rica
+Zhuhai RCB
+Banco Regional
+UniCredit Bank Hungary
+Dime Commercial Bancshares
+Cassa di Risparmio di Asti
+Equity Group Holdings
+Banco GNB Sudameris
+Towa Bank
+Live Oak Bancshares
+Bank Audi
+South Indian Bank
+Zhejiang Wenzhou Longwan RCB
+Kuwait International Bank
+SeABank
+Saham Bank
+Zhejiang Nanxun RCB
+TBC Bank
+VeloBank
+BancFirst
+Banco Popular Dominicano
+Bank SMBC Indonesia
+Banca Popolare dell'Alto Adige
+MBSB Bank
+Karur Vysya Bank
+OceanFirst Financial
+Kanbawza Bank
+National Bank of Oman
+Banco Nacional de Panamá
+Raiffeisen Bank Hungary
+Banco de la Nación
+Panin Bank
+Banco Provincia
+Bank of N.T. Butterfield & Son
+Aktia Pankki
+Arion banki
+ConnectOne Bancorp
+Bank Dhofar
+Banque Raiffeisen
+Banka CREDITAS
+Karnataka Bank
+Íslandsbanki
+Bank Alfalah
+J&T Banka
+Ringkjøbing Landbobank
+Schaffhauser Kantonalbank
+Bank BJB
+Housing Bank
+Bank of Bahrain and Kuwait
+Bank of Sharjah
+BKS Bank
+People's Bank
+MCB Bank
+First Bancorp
+Baloise Bank
+Banco BAC San José
+National Bank of Uzbekistan
+OFG Bancorp
+Land and Houses Bank
+EnTie Commercial Bank
+First Commonwealth Financial
+Capital Bank of Jordan
+OCB
+Oschadbank
+Jiangsu Qidong RCB
+Allied Bank
+ForteBank
+ACLEDA Bank
+King's Town Bank
+CIB Bank
+Bank AL Habib
+Farmers & Merchants Bank
+OTP banka
+Banco ABC Brasil
+GTBank Nigeria
+Bank Maybank Indonesia
+Glarner Kantonalbank
+BdM Banca
+Banco da Amazônia
+Shimizu Bank
+Bank of Kaohsiung
+Banque du Caire
+Cornèr Banca
+Bank Muamalat Malaysia
+Al Barid Bank
+Bank of Panhsin
+SEB Pank
+Banco Invex
+Arab International Bank
+Banco Davibank
+Agrani Bank
+Bank of Shizuishan
+Columbia Financial
+Air Bank
+Banco Consorcio
+Banco BASE
+Commercial Bank of Ceylon
+Ahli Bank
+Banca Intesa Beograd
+First Bank of Toyama
+Taiko Bank
+W.T.B. Financial
+BRAC Bank
+Bank of Palestine
+Banco Agrario de Colombia
+Banistmo
+SGB-Bank
+Bank of Punjab
+Eagle Bancorp
+Hypothekarbank Lenzburg
+Eximbank
+Banca Valsabbina
+City Union Bank
+Askari Bank
+LHV Pank
+OTP Bank Serbia
+Banco BHD
+Oberösterreichische Landesbank
+Bank UOB Indonesia
+Bank Jatim
+BSP Financial Group
+Banco G&T Continental
+Hrvatska poštanska banka
+BIAT
+PVcomBank
+BanCoppel
+Nanchang RCB
+MyState Bank
+Fujian Fuzhou RCB
+Hypo-Bank Burgenland
+HSBC Bank Bermuda
+CrediaBank
+National Bank Holdings
+Banco del Pacífico
+S&T Bancorp
+Kita-Nippon Bank
+TriCo Bancshares
+Bank Mayapada Internasional
+Park National
+East West Banking Corporation
+Capitol Federal Financial
+Amerant Bancorp
+Zhejiang Jinhua Chengtai RCB
+Banco Guayaquil
+Emlak Katilim
+Origin Bancorp
+Wuhu Yangzi RCB
+Banco Multiva
+Byline Bancorp
+Peoples Bancorp
+Banco Santander (Uruguay)
+Jordan Islamic Bank
+HSBC Bank Malta
+Stock Yards Bancorp
+Raiffeisenbank Austria
+Banca Mifel
+QCR Holdings
+Jiangsu Danyang RCB
+DCB Bank
+Pubali Bank
+Banco Itaú Uruguay
+The Bancorp
+Hypo Tirol Bank
+Jiangsu Jiangyan RCB
+La Cassa di Ravenna
+Jiangsu Sheyang RCB
+Storebrand Bank
+Canadia Bank
+Crédit du Maroc
+Nicolet Bankshares
+CRDB Bank
+Nidwaldner Kantonalbank
+Banco de la Producción
+1st Source
+Shanghai HuaRui Bank
+Banque Nationale Agricole
+American Savings Bank
+Banco Popular
+Ajman Bank
+Optima bank
+Amalgamated Financial
+BIBD
+Banco BMG
+Tomato Bank
+Tompkins Financial
+TISCO Bank
+Jiangsu Changjiang Bank
+Agrobank
+Banco Continental
+Hatton National Bank
+Southside Bancshares
+WIR Bank
+Global Bank
+FirstSun Capital Bancorp
+Banka Kombëtare Tregtare
+Univest Financial
+Bank Mega
+Hwatai Bank
+CNB Financial
+ABB Bank
+German American Bancorp
+ABBank
+Banco Unión
+Metropolitan Bank Holding
+Prima banka Slovensko
+Republic Bank
+Business First Bancshares
+Banca Passadore
+Itaú Colombia
+Tajima Bank
+BancPlus
+Uzpromstroybank
+Tamilnad Mercantile Bank
+Banco Falabella
+NCB Jamaica
+First Mid Bancshares
+Alpha Bank Cyprus
+Obwaldner Kantonalbank
+Trinity Bank
+Burke & Herbert
+Hubei Sanxia RCB
+Forbright
+Hanmi Financial
+Raiffeisen banka Beograd
+UniCredit Bank Serbia
+National-Bank
+Crèdit Andorrà
+Kearny Financial
+Jordan Kuwait Bank
+Ithmaar Bank
+AEK Bank 1826
+Preferred Bank
+Alatau City Bank
+Addiko Bank
+Cynergy Bank
+Peapack-Gladstone Financial
+VietBank
+BCEL
+Bac A Bank
+Central Pacific Financial

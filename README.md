@@ -1,3 +1,7 @@
+# TrustChain V4 local website
+
+See [V4 local setup and access limitations](docs/V4_LOCAL_WEBSITE.md) for the active three-page banking website. The notes below describe the archived V2.1 system.
+
 # TrustChain V2 — Behaviour-Aware Validator Selection for Blockchain Consensus
 
 TrustChain V2 is a simulated Proof-of-Stake (PoS) consensus and banking workbench investigating whether learned operational reliability (`HistGradientBoostingClassifier` + EWMA + floor) improves proposer selection, slot utilization, transaction inclusion delay, and fairness while keeping raw-stake `2/3` consensus votes strictly invariant.

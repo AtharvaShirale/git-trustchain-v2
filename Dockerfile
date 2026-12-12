@@ -5,27 +5,17 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     OMP_NUM_THREADS=1 \
     OPENBLAS_NUM_THREADS=1 \
     MKL_NUM_THREADS=1 \
-    MALLOC_ARENA_MAX=2 \
-    PYTHONPATH=/app \
-    PORT=8000
+    MALLOC_ARENA_MAX=2
 
-WORKDIR /app
-
-COPY requirements.txt ./
-RUN python -m pip install --no-cache-dir pip==26.3 \
-    && python -m pip install --no-cache-dir -r requirements.txt \
-    && python -m pip uninstall -y pip
-
-COPY pyproject.toml ./
-COPY trustchain ./trustchain
-COPY backend ./backend
-COPY data/public ./data/public
-
-# Private workbook and scorer artifacts are supplied as runtime mounts.
-RUN adduser --disabled-password --gecos "" appuser && chown -R appuser:appuser /app
+WORKDIR /app/v4
+COPY v4/requirements.txt v4/requirements-render.txt ./
+RUN python -m pip install --no-cache-dir -r requirements-render.txt
+COPY v4/core ./core
+COPY v4/server.py v4/deploy_assets.py v4/demo_wsgi.py ./
+COPY v4/data/public ./data/public
+RUN adduser --disabled-password --gecos "" appuser \
+    && chown -R appuser:appuser /app/v4
 USER appuser
 
-EXPOSE 8000
-HEALTHCHECK --interval=30s --timeout=12s --start-period=60s --retries=3 \
-  CMD python -c "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:'+os.environ.get('PORT','8000')+'/api/health', timeout=10).close()"
-CMD ["sh", "-c", "exec uvicorn backend.main:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1 --proxy-headers --ws-max-size 1024 --ws-max-queue 4"]
+EXPOSE 10000
+CMD ["sh", "-c", "python -m deploy_assets fetch && unset TRUSTCHAIN_DEMO_ASSET_KEY && exec gunicorn --workers 1 --threads 2 --timeout 120 --bind 0.0.0.0:${PORT:-10000} demo_wsgi:app"]
